@@ -16,6 +16,8 @@ MOBILE_SHOT = os.path.join(ROOT, 'mobile.png')
 UI_SHOT = os.path.join(ROOT, 'ui.png')
 UI_MOBILE_SHOT = os.path.join(ROOT, 'ui-mobile.png')
 SCROLL_SHOT = os.path.join(ROOT, 'scroll.png')
+MENUS_SHOT = os.path.join(ROOT, 'menus.png')
+MENUS2_SHOT = os.path.join(ROOT, 'menus2.png')
 MM = 96 / 25.4
 
 results = []
@@ -82,6 +84,23 @@ def touch_glide(cdp, start, end, n=10):
         steps.append(('touchMove', [(1, x1 + (x2 - x1) * k / n, y1 + (y2 - y1) * k / n)]))
     steps.append(('touchEnd', []))
     touch(cdp, steps)
+
+
+def menu_pick(pg, title, label):
+    """Open a top menu by its title, then click an item whose text contains label (desktop menu bar)."""
+    pg.click('#menubar .menu > .mtitle:text-is("%s")' % title)
+    pg.click('#menubar .menu.open .dd .mi:has-text("%s")' % label)
+
+
+def export_file(pg, fmt, area, name):
+    """Export through File > Export SVG/PNG… with the given area; returns the saved file's path."""
+    menu_pick(pg, 'File', 'Export ' + fmt)
+    pg.select_option('#exArea', area)
+    with pg.expect_download() as dl:
+        pg.click('#exGo')
+    path = os.path.join(tempfile.mkdtemp(prefix='evo_'), name)
+    dl.value.save_as(path)
+    return path
 
 
 def run_phone(browser):
@@ -488,18 +507,367 @@ def run_scroll(browser):
 
     # Rulers follow pan and zoom: the origin tick is still on the page corner.
     pg.evaluate("evoDraw.select([])")
-    pg.click('button[data-act=fit]')
+    menu_pick(pg, 'View', 'Zoom to Page')
     pg.wait_for_timeout(120)
     wheel(pg, deltaY=-100, clientX=cx, clientY=cy)
     wheel(pg, deltaY=-60, shiftKey=True, clientX=cx, clientY=cy)
     wheel(pg, deltaY=-60, altKey=True, clientX=cx, clientY=cy)
     pg.wait_for_timeout(120)
     check('rulers: origin tick matches page corner after pan and zoom', ruler_ticks_at_origin() == [True, True], ruler_ticks_at_origin())
-    pg.click('button[data-act=fit]')
+    menu_pick(pg, 'View', 'Zoom to Page')
     pg.wait_for_timeout(150)
     pg.screenshot(path=SCROLL_SHOT)
 
     check('scroll: no console or page errors', not errors, errors[:5])
+    ctx.close()
+
+
+def mi_disabled(pg, label, index=0):
+    """Whether the index-th menu item (or property-bar button) whose text contains label is disabled."""
+    return pg.evaluate("""([l, i]) => {
+        const all = [...document.querySelectorAll('#topbar button')].filter(b => b.textContent.includes(l) || b.getAttribute('aria-label') === l);
+        return all[i] ? all[i].disabled : null;
+    }""", [label, index])
+
+
+def png_size(path):
+    with open(path, 'rb') as f:
+        head = f.read(24)
+    return int.from_bytes(head[16:20], 'big'), int.from_bytes(head[20:24], 'big')
+
+
+def add_rect(pg, x, y, w, h, fill=None):
+    """Add a rectangle in project pixels and return its index in the layer; keeps the selection unchanged."""
+    return pg.evaluate("""([x, y, w, h, f]) => {
+        const r = new paper.Path.Rectangle(new paper.Point(x, y), new paper.Size(w, h));
+        r.fillColor = f; return r.index; }""", [x, y, w, h, fill])
+
+
+def run_menus(browser):
+    """Menu bar, property bar, export dialog and rulers at 1440x900 (desktop)."""
+    ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, accept_downloads=True)
+    pg = ctx.new_page()
+    errors = []
+    pg.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
+    pg.on('console', lambda m: errors.append('console: ' + m.text) if m.type == 'error' else None)
+    pg.goto(HTML)
+    pg.wait_for_timeout(300)
+    pg.evaluate("localStorage.clear()")
+    pg.reload()
+    pg.wait_for_timeout(400)
+
+    check('Undo is greyed out with nothing to undo', mi_disabled(pg, 'Undo', 0) is True, mi_disabled(pg, 'Undo', 0))
+
+    # 1. Menu bar layout and behaviour.
+    titles = pg.evaluate("[...document.querySelectorAll('#menubar .menu > .mtitle')].map(b => b.textContent)")
+    check('menu bar has File, Edit, View, Layout, Object, Bitmaps, Text', titles == ['File', 'Edit', 'View', 'Layout', 'Object', 'Bitmaps', 'Text'], titles)
+    pg.click('#menubar .menu > .mtitle:text-is("File")')
+    check('clicking a menu title opens its dropdown', pg.is_visible('#menubar .menu.open .dd .mi:has-text("Export SVG")'))
+    pg.hover('#menubar .menu > .mtitle:text-is("Edit")')
+    check('hovering another title switches the open menu', pg.evaluate("document.querySelector('#menubar .menu.open > .mtitle').textContent") == 'Edit')
+    pg.click('#menubar .menu > .mtitle:text-is("Edit")')
+    check('clicking the open title closes the menu', pg.evaluate("document.querySelectorAll('#menubar .menu.open').length") == 0)
+    pg.click('#menubar .menu > .mtitle:text-is("View")')
+    pg.keyboard.press('Escape')
+    check('Esc closes the menu and returns focus to its title',
+          pg.evaluate("document.querySelectorAll('#menubar .menu.open').length") == 0 and
+          pg.evaluate("document.activeElement.textContent") == 'View')
+    pg.click('#menubar .menu > .mtitle:text-is("View")')
+    pg.mouse.click(700, 500)
+    check('a click outside closes the menu', pg.evaluate("document.querySelectorAll('#menubar .menu.open').length") == 0)
+
+    # Keyboard: Right opens the next menu, Down moves through items, Enter runs one.
+    pg.click('#menubar .menu > .mtitle:text-is("Layout")')
+    pg.keyboard.press('ArrowDown')
+    check('arrow down focuses the first menu item', pg.evaluate("document.activeElement.textContent.includes('Page Setup')"))
+    pg.keyboard.press('ArrowDown')
+    layers_before = pg.evaluate("paper.project.layers.length")
+    pg.keyboard.press('Enter')
+    check('keyboard: Enter runs Add Layer', pg.evaluate("paper.project.layers.length") == layers_before + 1, layers_before)
+    pg.click('#menubar .menu > .mtitle:text-is("Layout")')
+    pg.keyboard.press('ArrowRight')
+    check('arrow right moves to the next menu (Object)', pg.evaluate("document.querySelector('#menubar .menu.open > .mtitle').textContent") == 'Object')
+    pg.keyboard.press('Escape')
+
+    # 2. Disabled items are greyed out when they cannot run.
+    check('Cut and Delete are greyed out with nothing selected', mi_disabled(pg, 'Cut', 0) is True and mi_disabled(pg, 'Delete', 0) is True)
+
+    # 3. Shortcut labels follow the platform (Ctrl on this machine) and tooltips use the same labels.
+    k = pg.inner_text('#menubar .menu > .mtitle:text-is("File") + .dd .mi:has-text("New") .kb')
+    check('menu shortcut shows Ctrl+N off the Mac', k == 'Ctrl+N', k)
+    tip = pg.get_attribute('#stdbar button[data-act=save]', 'title')
+    check('toolbar tooltip has name, shortcut and Indonesian text', tip == 'Save (Ctrl+S) — Simpan dokumen', tip)
+    tips = pg.evaluate("[...document.querySelectorAll('#stdbar button, #propbar button')].map(b => b.title).filter(t => t.includes('Cmd'))")
+    check('no tooltip still shows Cmd off the Mac', not tips, tips[:3])
+
+    # 4. Edit menu and rest of the toolbar actions (rectangle drawn, then copy, paste, duplicate, select all, delete).
+    pg.evaluate("evoDraw.select([])")
+    add_rect(pg, 100, 100, 120, 80, '#ff0000')
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.Path})[0]])")
+    pg.wait_for_timeout(50)
+    check('Undo enabled after an edit', mi_disabled(pg, 'Undo', 0) is False)
+    menu_pick(pg, 'Edit', 'Duplicate')
+    check('Edit > Duplicate adds one object', item_count(pg) == 2, item_count(pg))
+    menu_pick(pg, 'Edit', 'Select All')
+    check('Edit > Select All selects every object', len(pg.evaluate("evoDraw.sel()")) == 2)
+    menu_pick(pg, 'Edit', 'Delete')
+    check('Edit > Delete removes the selection', item_count(pg) == 0, item_count(pg))
+    menu_pick(pg, 'Edit', 'Undo')
+    check('Edit > Undo restores the deleted objects', item_count(pg) == 2, item_count(pg))
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.Path})[0]])")
+    menu_pick(pg, 'Edit', 'Copy')
+    menu_pick(pg, 'Edit', 'Paste')
+    check('Edit > Copy then Paste adds an object', item_count(pg) == 3, item_count(pg))
+
+    # 5. Object menu: Order submenu, Shaping submenu (greyed for one object), Align submenu.
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.Path})[0]])")
+    pg.click('#menubar .menu > .mtitle:text-is("Object")')
+    pg.hover('#menubar .menu.open .subt:has-text("Shaping")')
+    check('Shaping submenu opens on hover', pg.evaluate("document.querySelector('#menubar .sub.open .subt').textContent.includes('Shaping')"))
+    check('Weld is greyed out for one object', pg.evaluate("[...document.querySelectorAll('#menubar .mi[data-act=weld]')][0].disabled") is True)
+    pg.keyboard.press('Escape')
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.Path})[0], paper.project.getItems({class: paper.Path})[1]])")
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.Path})[0], paper.project.getItems({class: paper.Path})[1]])")
+    top_before = pg.evaluate("paper.project.getItems({class: paper.Path})[0].index")
+    pg.click('#menubar .menu > .mtitle:text-is("Object")')
+    pg.hover('#menubar .menu.open .subt:has-text("Order")')
+    pg.click('#menubar .menu.open .sub.open .mi:has-text("To Back")')
+    check('Object > Order > To Back moves the selection to the back', pg.evaluate("evoDraw.sel()[0].index") == 0, (top_before, pg.evaluate("evoDraw.sel()[0].index")))
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.Path})[0], paper.project.getItems({class: paper.Path})[1]])")
+    menu_pick(pg, 'Object', 'Mirror Horizontal')
+    check('Object > Mirror Horizontal keeps both objects', len(pg.evaluate("evoDraw.sel()")) == 2)
+
+    # 6. Layout > Page Setup reveals the page section (and clears the selection); View toggles.
+    pg.click('#menubar .menu > .mtitle:text-is("Layout")')
+    pg.click('#menubar .menu.open .mi:has-text("Page Setup")')
+    check('Page Setup clears the selection and shows the page section',
+          pg.evaluate("evoDraw.sel().length") == 0 and pg.evaluate("document.getElementById('secPage').offsetParent !== null"))
+    pg.click('#menubar .menu > .mtitle:text-is("View")')
+    check('Rulers is checked by default', pg.get_attribute('#menubar .mi[data-tog=showRulers]', 'aria-checked') == 'true')
+    pg.click('#menubar .menu.open .mi[data-tog=showRulers]')
+    stage_w = pg.evaluate("document.getElementById('stage').getBoundingClientRect().width")
+    check('unticking Rulers hides them and gives the canvas their space',
+          pg.evaluate("getComputedStyle(document.getElementById('rulH')).display") == 'none' and stage_w > 1000, stage_w)
+    pg.click('#menubar .menu > .mtitle:text-is("View")')
+    pg.click('#menubar .menu.open .mi[data-tog=showRulers]')
+    check('Rulers can be shown again', pg.evaluate("getComputedStyle(document.getElementById('rulH')).display") != 'none')
+    pg.click('#menubar .menu > .mtitle:text-is("View")')
+    z0 = pg.evaluate("paper.view.zoom")
+    pg.click('#menubar .menu.open .mi:has-text("Zoom In")')
+    z1 = pg.evaluate("paper.view.zoom")
+    pg.click('#menubar .menu > .mtitle:text-is("View")')
+    pg.click('#menubar .menu.open .mi:has-text("Zoom to Page")')
+
+    # Zoom combo on the standard toolbar.
+    pg.select_option('#zoomSel', '200')
+    check('zoom combo 200 % sets zoom to 2', abs(pg.evaluate("paper.view.zoom") - 2) < 0.001, pg.evaluate("paper.view.zoom"))
+    pg.select_option('#zoomSel', 'page')
+    check('zoom combo To Page fits the page', pg.evaluate("paper.view.zoom * 794 <= paper.view.viewSize.width + 1"))
+    check('View > Zoom In raises the zoom', z1 > z0, (z0, z1))
+
+    # 7. Property bar contexts: nothing / one / several / text / bitmap.
+    pg.evaluate("evoDraw.select([])")
+    pg.wait_for_timeout(50)
+    check('property bar: nothing selected shows page fields', pg.get_attribute('#propbar', 'data-ctx') == 'none' and pg.is_visible('#pbPreset')
+          and not pg.is_visible('#pbX'))
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.Path})[0]])")
+    pg.wait_for_timeout(50)
+    check('property bar: one object shows X, scale and outline, not the page fields',
+          pg.get_attribute('#propbar', 'data-ctx') == 'one' and pg.is_visible('#pbX') and pg.is_visible('#pbScW')
+          and pg.is_visible('#pbStroke') and not pg.is_visible('#pbPreset') and not pg.is_visible('#pbFont'))
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.Path})[0], paper.project.getItems({class: paper.Path})[1]])")
+    pg.wait_for_timeout(50)
+    check('property bar: several objects show group, weld and align icons',
+          pg.get_attribute('#propbar', 'data-ctx') == 'multi' and pg.is_visible('#propbar button[data-act=group]')
+          and pg.is_visible('#propbar button[data-act=weld]') and pg.is_visible('#pbAlignMenu') and pg.is_visible('#pbDistrMenu')
+          and not pg.is_visible('#pbScW'))
+    pg.evaluate("evoDraw.select([])")
+    pg.click('#tools [data-tool=text]')
+    click(pg, *pick_page_point(pg, 30, 260))
+    pg.keyboard.type('Uji')
+    pg.keyboard.press('Control+Enter')
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.PointText})[0]])")
+    pg.wait_for_timeout(50)
+    check('property bar: text shows font, size, B, I and alignment',
+          pg.is_visible('#pbFont') and pg.is_visible('#pbSize') and pg.is_visible('#pbBold') and pg.is_visible('#pbAlign'))
+    pg.click('#pbBold')
+    check('property bar B button makes the text bold', pg.evaluate("evoDraw.sel()[0].fontWeight") == 'bold')
+    pg.evaluate("evoDraw.select([])")
+    pg.click('#tools [data-tool=select]')
+
+    # 8. Editing X and W in the property bar: comma and dot, Enter applies, undoable.
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.Path})[0]])")
+    pg.wait_for_timeout(50)
+    pg.fill('#pbX', '20')
+    pg.press('#pbX', 'Enter')
+    left = pg.evaluate("evoDraw.sel()[0].bounds.left")
+    check('property bar X moves the object to 20 mm', abs(left - 20 * MM) < 0.5, left)
+    w_before = pg.evaluate("evoDraw.sel()[0].bounds.width")
+    sel_idx = pg.evaluate("paper.project.getItems({class: paper.Path}).indexOf(evoDraw.sel()[0])")
+    pg.fill('#pbW', '12,5')
+    pg.press('#pbW', 'Enter')
+    check('property bar W "12,5" sets width to 12.5 mm', abs(pg.evaluate("evoDraw.sel()[0].bounds.width") - 12.5 * MM) < 0.5)
+    pg.keyboard.press('Control+z')
+    # Undo clears the selection, so read the rectangle from the project.
+    w_after = pg.evaluate("paper.project.getItems({class: paper.Path})[%d].bounds.width" % sel_idx)
+    check('property bar W edit is undone by Ctrl+Z', abs(w_after - w_before) < 0.5, (w_before, w_after))
+
+    # 9. Property bar: nudge and duplicate offset; orientation.
+    pg.evaluate("evoDraw.select([])")
+    pg.wait_for_timeout(50)
+    pg.fill('#pbDupX', '5')
+    pg.press('#pbDupX', 'Enter')
+    pg.fill('#pbDupY', '0')
+    pg.press('#pbDupY', 'Enter')
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.Path})[0]])")
+    x0 = pg.evaluate("evoDraw.sel()[0].bounds.left")
+    menu_pick(pg, 'Edit', 'Duplicate')
+    dx = pg.evaluate("evoDraw.sel()[0].bounds.left") - x0
+    check('duplicate offset from the property bar (5 mm in x)', abs(dx - 5 * MM) < 0.5, dx / MM)
+    pg.evaluate("evoDraw.select([])")
+    pg.wait_for_timeout(50)
+    pg.click('#pbLandscape')
+    check('landscape makes the page wider than tall', pg.evaluate("evoDraw.S.pageW > evoDraw.S.pageH"))
+    pg.click('#pbPortrait')
+    check('portrait restores the page', pg.evaluate("evoDraw.S.pageW < evoDraw.S.pageH"))
+    pg.fill('#pbNudge', '2')
+    pg.press('#pbNudge', 'Enter')
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.Path})[0]])")
+    nx = pg.evaluate("evoDraw.sel()[0].bounds.left")
+    pg.keyboard.press('ArrowRight')
+    check('arrow key nudges by the nudge distance (2 mm)', abs(pg.evaluate("evoDraw.sel()[0].bounds.left") - nx - 2 * MM) < 0.5)
+    pg.evaluate("evoDraw.select([])")
+
+    # 10. Bitmaps and Text menus are greyed out unless the selection allows them.
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.Path})[0]])")
+    check('Convert to Bitmap enabled for vectors, Trace Bitmap greyed', mi_disabled(pg, 'Convert to Bitmap', 0) is False and mi_disabled(pg, 'Trace Bitmap', 0) is True)
+    pg.evaluate("evoDraw.select([])")
+
+    # 11. Export dialog: area, scale, transparent; Cancel and Esc close it.
+    menu_pick(pg, 'File', 'Export PNG')
+    check('Export PNG opens the dialog with scale and transparent', pg.is_visible('#exDlg') and pg.is_visible('#pngScale') and pg.is_visible('#pngTransparent'))
+    pg.click('#exCancel')
+    check('Cancel closes the export dialog', not pg.is_visible('#exDlg'))
+    menu_pick(pg, 'File', 'Export SVG')
+    check('Export SVG hides the PNG-only fields', pg.is_visible('#exDlg') and not pg.is_visible('#pngScale'))
+    pg.keyboard.press('Escape')
+    check('Esc closes the export dialog', not pg.is_visible('#exDlg'))
+    menu_pick(pg, 'File', 'Export PNG')
+    pg.select_option('#pngScale', '2')
+    pg.check('#pngTransparent')
+    pg.select_option('#exArea', 'page')
+    with pg.expect_download() as dl:
+        pg.click('#exGo')
+    png_path = os.path.join(tempfile.mkdtemp(prefix='evo_'), 'page2x.png')
+    dl.value.save_as(png_path)
+    pw, ph = png_size(png_path)
+    check('PNG export at 2x is twice the page size', (pw, ph) == (794 * 2, 1123 * 2), (pw, ph))
+    check('PNG export file name carries the scale', dl.value.suggested_filename.endswith('-2x.png'), dl.value.suggested_filename)
+
+    # 12. Import picker accepts SVG and images; an SVG file becomes vector objects.
+    accept = pg.get_attribute('#fileImport', 'accept')
+    check('one import picker takes SVG and PNG/JPG', 'svg' in accept and 'png' in accept and 'jpg' in accept, accept)
+    svg_dir = tempfile.mkdtemp(prefix='evo_')
+    svg_file = os.path.join(svg_dir, 'in.svg')
+    with open(svg_file, 'w', encoding='utf-8') as f:
+        f.write('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40" viewBox="0 0 60 40"><rect x="5" y="5" width="50" height="30" fill="#00ff00"/></svg>')
+    pg.evaluate("evoDraw.select([])")
+    before = item_count(pg)
+    pg.set_input_files('#fileImport', svg_file)
+    pg.wait_for_timeout(300)
+    check('import picker turns an SVG into objects', item_count(pg) > before, (before, item_count(pg)))
+
+    # 13. Standard toolbar toggles show their pressed state.
+    pg.click('#stdbar button[data-tog=snapPage]')
+    on = pg.get_attribute('#stdbar button[data-tog=snapPage]', 'aria-pressed')
+    check('snap-to-page toggle in the standard toolbar shows pressed and sets the snap',
+          on == 'true' and pg.evaluate("evoDraw.S.snapPage") is True, on)
+    pg.click('#stdbar button[data-tog=snapPage]')
+
+    # 14. No horizontal overflow at 1280 px, and the property bar does not move the canvas.
+    pg.set_viewport_size({'width': 1280, 'height': 800})
+    pg.wait_for_timeout(150)
+    body_h = []
+    for setup in ["evoDraw.select([])", "evoDraw.select([paper.project.getItems({class: paper.Path})[0]])",
+                  "evoDraw.select([paper.project.getItems({class: paper.Path})[0], paper.project.getItems({class: paper.Path})[1]])",
+                  "evoDraw.select([paper.project.getItems({class: paper.PointText})[0]])"]:
+        pg.evaluate(setup)
+        pg.wait_for_timeout(50)
+        body_h.append(pg.evaluate("Math.round(document.getElementById('stage').getBoundingClientRect().top)"))
+        ov = pg.evaluate("(function(){var p=document.getElementById('propbar');return [p.scrollWidth, p.clientWidth, document.documentElement.scrollWidth, document.documentElement.clientWidth]})()")
+        check('no overflow at 1280 px in property context %s' % setup[:22], ov[0] <= ov[1] + 1 and ov[2] <= ov[3] + 1, ov)
+    check('property bar keeps the canvas in place in every context', len(set(body_h)) == 1, body_h)
+    pg.set_viewport_size({'width': 1440, 'height': 900})
+    pg.wait_for_timeout(150)
+
+    # 15. Screenshots for the README-style check: menus.png (Object menu with Shaping) and menus2.png.
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.Path})[0], paper.project.getItems({class: paper.Path})[1]])")
+    pg.wait_for_timeout(50)
+    pg.click('#menubar .menu > .mtitle:text-is("Object")')
+    pg.hover('#menubar .menu.open .subt:has-text("Shaping")')
+    pg.wait_for_timeout(150)
+    pg.screenshot(path=MENUS_SHOT)
+    pg.keyboard.press('Escape')
+    pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.Path})[0]])")
+    pg.wait_for_timeout(150)
+    pg.screenshot(path=MENUS2_SHOT)
+
+    check('menus: no console or page errors', not errors, errors[:5])
+    ctx.close()
+
+
+def run_phone_menus(browser):
+    """Phone: the Menu sheet shows the same menus as collapsible sections; the bars are hidden."""
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True, accept_downloads=True)
+    pg = ctx.new_page()
+    errors = []
+    pg.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
+    pg.on('console', lambda m: errors.append('console: ' + m.text) if m.type == 'error' else None)
+    pg.goto(HTML)
+    pg.wait_for_timeout(400)
+    H = 844
+
+    def visible(sel):
+        return pg.is_visible(sel)
+
+    check('phone: standard toolbar and property bar are hidden', not visible('#stdbar') and not visible('#propbar'))
+    pg.tap('#btnMenu')
+    pg.wait_for_timeout(300)
+    check('phone: Menu sheet lists the seven menus as sections',
+          visible('#menuSheet') and pg.evaluate("document.querySelectorAll('#menubar .menu > .mtitle').length") == 7)
+    menu = pg.evaluate("(() => { const r = document.getElementById('menuSheet').getBoundingClientRect(); return [r.top, r.height]; })()")
+    check('phone: Menu sheet at most 60% high', menu[1] <= 0.6 * H + 1, menu)
+    check('phone: menu sections start collapsed', pg.evaluate("document.querySelectorAll('#menubar .menu.open').length") == 0)
+
+    pg.tap('#menubar .menu > .mtitle:text-is("Edit")')
+    pg.wait_for_timeout(100)
+    check('phone: tapping a section title expands it', visible('#menubar .menu.open .dd .mi:has-text("Duplicate")'))
+    pg.tap('#menubar .menu > .mtitle:text-is("File")')
+    pg.wait_for_timeout(100)
+    check('phone: opening one section collapses the others',
+          pg.evaluate("[...document.querySelectorAll('#menubar .menu.open > .mtitle')].map(b => b.textContent)") == ['File'])
+    sizes = pg.evaluate("[...document.querySelectorAll('#menubar .menu.open .dd .mi')].map(b => b.getBoundingClientRect().height)")
+    check('phone: menu rows are at least 44 px tall', sizes and min(sizes) >= 44, min(sizes) if sizes else None)
+
+    pg.tap('#menubar .menu.open .dd .mi:has-text("Export PNG")')
+    pg.wait_for_timeout(300)
+    check('phone: choosing Export PNG closes the Menu sheet and opens the export dialog',
+          not visible('#menuSheet') and visible('#exDlg') and visible('#pngScale'))
+    pg.tap('#exCancel')
+    check('phone: export dialog closes with Cancel', not visible('#exDlg'))
+
+    pg.tap('#btnMenu')
+    pg.wait_for_timeout(200)
+    pg.tap('#menubar .menu > .mtitle:text-is("Object")')
+    pg.tap('#menubar .menu.open .subt:has-text("Shaping")')
+    pg.wait_for_timeout(100)
+    check('phone: a submenu expands inside its section', visible('#menubar .sub.open .dd .mi:has-text("Weld")'))
+    pg.tap('#menuSheet .sheetx')
+    pg.wait_for_timeout(300)
+    check('phone: Menu sheet closes with its close button', not visible('#menuSheet'))
+
+    check('phone: no horizontal page scroll', pg.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
+    check('phone: no console or page errors', not errors, errors[:5])
     ctx.close()
 
 
@@ -534,7 +902,7 @@ def run():
         b = pick_page_point(pg, 110, 90)
         drag(pg, a[0], a[1], b[0], b[1])
         check('marquee selects both', len(pg.evaluate("evoDraw.sel()")) == 2)
-        pg.click('button[data-act=weld]')
+        pg.click('#propbar button[data-act=weld]')
         check('weld leaves one path', item_count(pg) == 1, item_count(pg))
         pg.keyboard.press('Control+z')
         check('undo restores two shapes', item_count(pg) == 2, item_count(pg))
@@ -598,10 +966,7 @@ def run():
         check('text created', 'Halo Evo' in text_content, text_content)
 
         # 4. Export SVG and check the overlay / page background are absent.
-        with pg.expect_download() as dl:
-            pg.click('button[data-act=exportSvg]')
-        svg_path = os.path.join(tempfile.mkdtemp(prefix='evo_'), 'out.svg')
-        dl.value.save_as(svg_path)
+        svg_path = export_file(pg, 'SVG', 'page', 'out.svg')
         with open(svg_path, encoding='utf-8') as f:
             svg = f.read()
         check('svg export root has page viewBox', 'viewBox="0 0 794 1123"' in svg)
@@ -624,39 +989,26 @@ def run():
         check('object drawn off the page is kept', off is not None and abs(off[0] - (-60 * MM)) < px_tol, off)
         pg.click('#tools [data-tool=select]')
 
-        pg.select_option('#exArea', 'all')
-        with pg.expect_download() as dl:
-            pg.click('button[data-act=exportSvg]')
-        all_path = os.path.join(tempfile.mkdtemp(prefix='evo_'), 'all.svg')
-        dl.value.save_as(all_path)
+        all_path = export_file(pg, 'SVG', 'all', 'all.svg')
         with open(all_path, encoding='utf-8') as f:
             all_svg = f.read()
         vb_all = _re_vb(all_svg)
         check('"Semua gambar" export contains the off-page object', vb_all is not None and vb_all[0] < -50 and vb_all[1] < -30, vb_all)
 
-        pg.select_option('#exArea', 'page')
-        with pg.expect_download() as dl:
-            pg.click('button[data-act=exportSvg]')
-        page_path = os.path.join(tempfile.mkdtemp(prefix='evo_'), 'page.svg')
-        dl.value.save_as(page_path)
+        page_path = export_file(pg, 'SVG', 'page', 'page.svg')
         with open(page_path, encoding='utf-8') as f:
             page_svg = f.read()
         check('"Halaman" export viewBox is the page', 'viewBox="0 0 794 1123"' in page_svg)
         check('"Halaman" export has no selection colour or rulers', '#2d8cff' not in page_svg.lower() and '<rect' not in page_svg)
 
-        pg.select_option('#exArea', 'sel')
         pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}}).filter(function(i){return i.bounds.left<0})[0]])")
-        with pg.expect_download() as dl:
-            pg.click('button[data-act=exportSvg]')
-        sel_path = os.path.join(tempfile.mkdtemp(prefix='evo_'), 'sel.svg')
-        dl.value.save_as(sel_path)
+        sel_path = export_file(pg, 'SVG', 'sel', 'sel.svg')
         with open(sel_path, encoding='utf-8') as f:
             sel_vb = _re_vb(f.read())
         check('"Seleksi" export is cropped to the selected object', sel_vb is not None and sel_vb[2] < 60 * MM and sel_vb[0] < -50, sel_vb)
-        pg.select_option('#exArea', 'page')
 
         pg.evaluate("evoDraw.select([])")
-        pg.click('button[data-act=fitAll]')
+        menu_pick(pg, 'View', 'Zoom to All')
         pg.wait_for_timeout(100)
         fa = pg.evaluate("(function(){var b=paper.view.bounds;var r=paper.project.getItems({data:{kind:'rect'}})[0].bounds;return b.contains(r)})()")
         check('Muat semua brings every object into view', fa)
@@ -807,7 +1159,7 @@ def run():
         pg.evaluate("evoDraw.select([])")
         n_before = pg.evaluate("evoDraw.snapshot()")
         with pg.expect_download() as dl:
-            pg.click('button[data-act=save]')
+            pg.click('#stdbar button[data-act=save]')
         ev_path = os.path.join(tempfile.mkdtemp(prefix='evo_'), 'doc.evodraw')
         dl.value.save_as(ev_path)
         pg.evaluate("evoDraw.restore(JSON.stringify({w:794,h:1123,a:0,j:'[]'}))")
@@ -839,8 +1191,10 @@ def run():
 
         real_errors = [e for e in errors]
         check('no console or page errors', not real_errors, real_errors[:5])
+        run_menus(browser)
         run_scroll(browser)
         run_phone(browser)
+        run_phone_menus(browser)
         browser.close()
 
     failed = [r for r in results if not r[1]]

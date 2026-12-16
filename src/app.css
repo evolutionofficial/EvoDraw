@@ -12,15 +12,58 @@ label.chk{display:flex;align-items:center;gap:5px;color:#c8ccd6;white-space:nowr
 label.chk input{margin:0}
 .muted{color:#7d8593;margin:6px 0}
 
-#topbar{background:#262932;border-bottom:1px solid #15171c}
-.bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:4px 6px}
-.bar+.bar{border-top:1px solid #1d2028}
+[hidden]{display:none!important}
+:root{--rul:18px}
+body.no-rulers{--rul:0px}
+#topbar{background:#262932;border-bottom:1px solid #15171c;position:relative;z-index:40;flex:none}
 .brand{font-weight:700;color:#8ab4f8;margin-right:6px;letter-spacing:.3px}
-.sep{width:1px;height:20px;background:#3a3f4b;margin:0 4px}
-.zoomctl{display:inline-flex;gap:2px}
-.zoomctl button{padding:4px 9px}
-.bar select{width:auto}
-.bar .chk{display:inline-flex;margin:0;color:#c8ccd6}
+.sep{width:1px;height:20px;background:#3a3f4b;margin:0 4px;flex:none}
+.kb{color:#8f97a8;font-size:11px;font-family:ui-monospace,Menlo,monospace;flex:none}
+
+/* Row 1: menu bar. Each menu is a title button and a dropdown; submenus open to the side. */
+#menubar{display:flex;align-items:stretch;height:26px;padding:0 4px;background:#262932;border-bottom:1px solid #1d2028}
+#menubar .menu{position:relative;display:flex}
+#menubar .mtitle{background:transparent;border-color:transparent;border-radius:0;padding:0 9px;height:100%}
+.menu.open>.mtitle{background:#363c48;color:#fff}
+.menu>.dd{display:none;position:absolute;top:100%;left:0;min-width:230px;background:#2b2f38;border:1px solid #3a3f4b;border-radius:0 0 6px 6px;box-shadow:0 8px 22px rgba(0,0,0,.45);padding:4px 0;z-index:50}
+.menu.open>.dd{display:block}
+.dd .mi{display:flex;align-items:center;justify-content:space-between;gap:28px;width:100%;text-align:left;background:transparent;border:0;border-radius:0;padding:5px 14px 5px 26px;position:relative}
+.dd .mi:hover:not(:disabled),.dd .mi:focus-visible{background:#2d6cdf;color:#fff;outline:none}
+.dd .mi:hover:not(:disabled) .kb,.dd .mi:focus-visible .kb{color:#dbe7ff}
+.dd .mi:disabled{opacity:.4;cursor:default}
+.dd .mi[role=menuitemcheckbox][aria-checked=true]::before{content:'\2713';position:absolute;left:9px;top:4px}
+.msep{border:0;border-top:1px solid #3a3f4b;margin:4px 0}
+.sub{position:relative}
+.sub>.dd{display:none;position:absolute;top:-5px;left:100%;margin-left:-2px;min-width:210px;background:#2b2f38;border:1px solid #3a3f4b;border-radius:0 6px 6px 6px;box-shadow:0 8px 22px rgba(0,0,0,.45);padding:4px 0;z-index:51}
+.sub.open>.dd{display:block}
+.subt .arr{color:#8f97a8;margin-left:auto}
+
+/* Row 2: standard toolbar (icons only). */
+#stdbar{display:flex;align-items:center;gap:2px;height:36px;padding:0 6px;background:#262932;border-bottom:1px solid #1d2028;overflow:hidden;white-space:nowrap}
+#stdbar>button,.pbi{width:28px;height:28px;min-width:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;background:transparent;border-color:transparent;flex:none}
+#stdbar>button svg,.pbi svg{display:block;pointer-events:none}
+#stdbar>button:hover:not(:disabled),.pbi:hover:not(:disabled){background:#353a46}
+#stdbar>button[aria-pressed=true],.pbi[aria-pressed=true]{background:#2d6cdf;border-color:#4d8bff}
+#stdbar select{width:auto;flex:none;margin:0 2px}
+
+/* Row 3: property bar. Fixed height; groups show only what applies to the selection. */
+#propbar{display:flex;align-items:center;gap:6px;height:40px;padding:0 6px;background:#22252d;border-bottom:1px solid #15171c;overflow:hidden;white-space:nowrap}
+#propbar .pg{display:flex;align-items:center;gap:6px;flex:none}
+#propbar .pg+.pg,#propbar .pg+.pbpop,#propbar .pbpop+.pg{border-left:1px solid #3a3f4b;padding-left:6px}
+#propbar label.pbf{display:flex;align-items:center;gap:4px;margin:0;color:#aab0bd;font-size:11px}
+#propbar input[type=text]{width:auto;padding:2px 4px}
+#propbar select{width:auto;padding:2px 4px}
+#propbar .pbtxt{height:28px;padding:0 10px}
+#propbar .pbpop{position:relative;display:flex}
+#propbar .pbpop>.dd{top:100%;min-width:210px}
+#propbar .pbpop .mtitle{width:28px}
+
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:100}
+.exbox{background:#262932;border:1px solid #3a3f4b;border-radius:8px;padding:14px 16px;width:300px;max-width:92vw;box-shadow:0 12px 36px rgba(0,0,0,.5)}
+.exbox h2{font-size:14px;margin:0 0 8px;color:#e6e8ee}
+.exbox label{display:block;margin:8px 0}
+.exbox .exbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.exbox .exbtns button{min-width:80px}
 
 body{display:flex;flex-direction:column}
 #topbar{flex:none}
@@ -32,17 +75,18 @@ body{display:flex;flex-direction:column}
 #tools button:hover{background:#353a46}
 #tools button.on{background:#2d6cdf;border-color:#4d8bff}
 
-#stage{position:absolute;left:62px;right:304px;top:18px;bottom:14px;overflow:hidden;background:#f4f4f4;cursor:default}
+#stage{position:absolute;left:calc(44px + var(--rul));right:304px;top:var(--rul);bottom:14px;overflow:hidden;background:#f4f4f4;cursor:default}
 #rulH,#rulV{position:absolute;z-index:3;pointer-events:none;background:#2a2d36;display:block}
-#rulH{left:62px;top:0;right:304px;height:18px}
-#rulV{left:44px;top:18px;bottom:14px;width:18px}
+#rulH{left:calc(44px + var(--rul));top:0;right:304px;height:var(--rul)}
+#rulV{left:44px;top:var(--rul);bottom:14px;width:var(--rul)}
+body.no-rulers #rulH,body.no-rulers #rulV{display:none}
 #stage[data-tool="pen"],#stage[data-tool="free"],#stage[data-tool="rect"],#stage[data-tool="ellipse"],#stage[data-tool="polygon"],#stage[data-tool="star"],#stage[data-tool="line"],#stage[data-tool="zoom"],#stage[data-tool="pick"]{cursor:crosshair}
 #stage[data-tool="text"]{cursor:text}
 #stage[data-tool="hand"]{cursor:grab}
 /* Scrollbars: bottom edge of the canvas and its right edge (between canvas and properties panel). */
 .sb{position:absolute;z-index:3;display:flex;background:#1a1d24;user-select:none;touch-action:none}
-.sbh{left:62px;right:304px;bottom:0;height:14px;flex-direction:row}
-.sbv{top:18px;right:290px;bottom:14px;width:14px;flex-direction:column}
+.sbh{left:calc(44px + var(--rul));right:304px;bottom:0;height:14px;flex-direction:row}
+.sbv{top:var(--rul);right:290px;bottom:14px;width:14px;flex-direction:column}
 .sb .sba{flex:none;width:14px;height:14px;padding:0;margin:0;border:0;border-radius:0;background:#262932;color:#aab0bd;display:flex;align-items:center;justify-content:center}
 .sb .sba:hover{background:#353a46}
 .sb .sba svg{display:block;pointer-events:none}
@@ -119,7 +163,21 @@ body{display:flex;flex-direction:column}
 
   #menuSheet{display:block;position:fixed;left:0;right:0;bottom:0;z-index:30;max-height:60vh;max-height:60dvh;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#262932;border-top:1px solid #15171c;border-radius:12px 12px 0 0;padding:8px 10px calc(10px + env(safe-area-inset-bottom));transform:translateY(105%);visibility:hidden;transition:transform .2s ease,visibility .2s}
   body[data-sheet=menu] #menuSheet{transform:none;visibility:visible}
-  #menuSheet .bar{padding:4px 0}
+  /* The same menus, as collapsible sections inside the Menu sheet. */
+  #stdbar,#propbar{display:none}
+  #menubar{display:block;height:auto;padding:0;border:0;background:transparent}
+  #menubar .menu{display:block;border-bottom:0}
+  #menubar .mtitle{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;height:auto;padding:8px 12px;font-size:14px;font-weight:600;background:#2b2f38;border:1px solid #3a3f4b;border-radius:6px;margin:3px 0}
+  #menubar .mtitle::after{content:'\25BE';color:#8f97a8}
+  #menubar .menu.open>.mtitle{background:#2b3a55;color:#fff}
+  #menubar .menu.open>.mtitle::after{content:'\25B4'}
+  #menubar .menu>.dd{display:none;position:static;min-width:0;background:transparent;border:0;box-shadow:none;border-radius:0;padding:0 0 6px 6px}
+  #menubar .menu.open>.dd{display:block}
+  #menubar .dd .mi{min-height:44px;font-size:14px;padding:8px 10px 8px 28px}
+  #menubar .sub>.dd{display:none;position:static;min-width:0;margin:0;background:transparent;border:0;box-shadow:none;padding:0 0 0 14px}
+  #menubar .sub.open>.dd{display:block}
+  #menubar .subt{min-height:44px}
+  #menuSheet .sheetx{margin-bottom:6px}
   .sheetx{display:block;width:100%;min-height:44px;margin:0 0 8px;font-size:14px}
 
   #side{position:fixed;top:auto;left:0;right:0;bottom:0;width:auto;z-index:30;max-height:60vh;max-height:60dvh;border-left:0;border-top:1px solid #15171c;border-radius:12px 12px 0 0;padding:8px 10px calc(10px + env(safe-area-inset-bottom));transform:translateY(105%);visibility:hidden;transition:transform .2s ease,visibility .2s}
