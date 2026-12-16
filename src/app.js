@@ -7,9 +7,22 @@ var HIST_MAX = 100;
 var AUTOSAVE_KEY = 'evodraw.autosave.v1';
 var ROT_OFFSET = 26;
 var PRESETS = { A4: [794, 1123], A3: [1123, 1587], SQ: [1080, 1080], HD: [1920, 1080] };
-var PALETTE = ['#000000', '#ffffff', '#1d1d1d', '#6b7280', '#ef4444', '#f97316', '#facc15', '#22c55e',
-  '#14b8a6', '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#8b5e3c', '#fde68a', '#bbf7d0',
-  '#bae6fd', '#c7d2fe', '#fbcfe8', '#e5e7eb'];
+// Palette: greys, CMYK and RGB primaries, then hues in three tints (base, lighter, pale).
+function buildPaletteColors() {
+  var out = ['#000000', '#1a1a1a', '#333333', '#4d4d4d', '#666666', '#808080', '#999999', '#b3b3b3', '#cccccc', '#e6e6e6', '#ffffff',
+    '#00aeef', '#ec008c', '#fff200', '#000000', '#00a651', '#ed1c24', '#2e3192',
+    '#ff0000', '#00ff00', '#0000ff'];
+  var hues = [[255, 0, 0], [255, 128, 0], [255, 255, 0], [128, 255, 0], [0, 255, 0], [0, 255, 128],
+    [0, 255, 255], [0, 128, 255], [0, 0, 255], [128, 0, 255], [255, 0, 255], [255, 0, 128]];
+  var tints = [0, 0.4, 0.7];
+  hues.forEach(function (h) {
+    tints.forEach(function (t) {
+      out.push('#' + h.map(function (c) { return Math.round(c + (255 - c) * t).toString(16).padStart(2, '0'); }).join(''));
+    });
+  });
+  return out.filter(function (c, i) { return out.indexOf(c) === i; });
+}
+var PALETTE = buildPaletteColors();
 var TOOL_KEYS = { v: 'select', a: 'node', b: 'pen', p: 'free', r: 'rect', e: 'ellipse', g: 'polygon',
   s: 'star', l: 'line', t: 'text', i: 'pick', h: 'hand', z: 'zoom' };
 var HINTS = {
@@ -33,8 +46,8 @@ var S = {
   tool: 'select',
   selection: [],
   showGrid: false, snapGrid: false, snapPage: false, gridSize: 10,
-  defFill: '#8ab4f8', defStroke: '#111111', defStrokeWidth: 1, defSides: 5, units: 'mm',
-  textFill: '#111111', fontFamily: 'Arial', fontSize: 36,
+  defFill: null, defStroke: '#000000', defStrokeWidth: 1, defSides: 5, units: 'mm',
+  textFill: '#000000', fontFamily: 'Arial', fontSize: 36,
   undo: [], redo: [], clip: [],
   lastClick: null,
   spaceDown: false,
@@ -83,7 +96,22 @@ function hitTopLevel(pt) {
       if (top.visible) return top;
     }
   }
-  return null;
+  return hollowHit(pt);
+}
+// Unfilled closed shapes only answer to their outline above, so a click inside one selects it
+// when nothing else is hit. The smallest containing shape wins, then the topmost.
+function hollowHit(pt) {
+  var best = null, bestArea = Infinity, bestZ = -1;
+  layers().forEach(function (l) {
+    if (!l.visible || (l.data && l.data.locked)) return;
+    l.getItems({ class: paper.Path }).forEach(function (p) {
+      if (!p.visible || !p.closed || !p.bounds.contains(pt)) return;
+      if (!p.isInserted() || !p.contains(pt)) return;
+      var area = p.bounds.width * p.bounds.height, z = zKey(p);
+      if (area < bestArea || (area === bestArea && z > bestZ)) { best = p; bestArea = area; bestZ = z; }
+    });
+  });
+  return best ? topItemOf(best) : null;
 }
 
 function selBounds(items) {
@@ -169,6 +197,7 @@ function refreshAll() {
   refreshLayers();
   refreshProps();
   refreshTools();
+  refreshIndicators();
   requestOverlay();
   scheduleSave();
 }
@@ -242,12 +271,34 @@ function zoomCenter(f) {
   var s = paper.view.viewSize;
   zoomAt(P(s.width / 2, s.height / 2), f);
 }
+// Page fills about 70% of the canvas (90% on phones) so the pasteboard around it stays visible.
 function fitPage() {
   var s = paper.view.viewSize;
-  var m = isPhone() ? 12 : 80;
-  var z = Math.min((s.width - m) / S.pageW, (s.height - m) / S.pageH);
+  var f = isPhone() ? 0.9 : 0.7;
+  var z = Math.min(s.width * f / S.pageW, s.height * f / S.pageH);
   paper.view.zoom = clampZoom(z > 0 ? z : 1);
   paper.view.center = P(S.pageW / 2, S.pageH / 2);
+  updatePage();
+}
+// Bounds of every visible object on every visible, unlocked layer (page excluded).
+function allBounds() {
+  var b = null;
+  layers().forEach(function (l) {
+    if (!l.visible || (l.data && l.data.locked)) return;
+    l.children.forEach(function (c) {
+      if (!c.visible || c.isEmpty()) return;
+      b = b ? b.unite(c.bounds) : c.bounds.clone();
+    });
+  });
+  return b;
+}
+function fitAll() {
+  var b = allBounds();
+  if (!b) return fitPage();
+  var s = paper.view.viewSize;
+  var w = Math.max(b.width, 1), h = Math.max(b.height, 1);
+  paper.view.zoom = clampZoom(Math.min(s.width * 0.9 / w, s.height * 0.9 / h));
+  paper.view.center = b.center;
   updatePage();
 }
 function resizeStage() {
@@ -258,11 +309,57 @@ function resizeStage() {
   ov.height = Math.round(h * dpr);
   ov.style.width = w + 'px';
   ov.style.height = h + 'px';
+  sizeRuler($('#rulH'), w, 18);
+  sizeRuler($('#rulV'), 18, h);
   updatePage();
   requestOverlay();
 }
 
 /* ---------- overlay (selection, handles, grid; never exported) ---------- */
+function sizeRuler(cv, w, h) {
+  cv.width = Math.round(w * dpr);
+  cv.height = Math.round(h * dpr);
+  cv.style.width = w + 'px';
+  cv.style.height = h + 'px';
+}
+// Rulers run in the current unit, origin at the page's top-left corner, and follow pan and zoom.
+var RULER_STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+function drawRulers() {
+  var rh = $('#rulH'), rv = $('#rulV');
+  if (isPhone() || !rh.width) return;
+  var u = UNIT[S.units], perUnit = zoom() * u;       // screen px per ruler unit
+  var step = RULER_STEPS[RULER_STEPS.length - 1];
+  for (var i = 0; i < RULER_STEPS.length; i++) { if (RULER_STEPS[i] * perUnit >= 44) { step = RULER_STEPS[i]; break; } }
+  // Rulers sit at the stage's own top-left, so stage and ruler coordinates match.
+  var vb = paper.view.bounds;
+  var ctxH = rh.getContext('2d'), ctxV = rv.getContext('2d');
+  [[ctxH, rh], [ctxV, rv]].forEach(function (pair) {
+    pair[0].setTransform(dpr, 0, 0, dpr, 0, 0);
+    pair[0].clearRect(0, 0, pair[1].width / dpr, pair[1].height / dpr);
+    pair[0].fillStyle = '#c9ced8';
+    pair[0].font = '9px ui-monospace,Menlo,monospace';
+    pair[0].strokeStyle = '#8a93a3';
+    pair[0].lineWidth = 1;
+  });
+  var first = Math.floor(toU(vb.left) / step) * step, last = toU(vb.right);
+  var lastV = toU(vb.bottom);
+  ctxH.beginPath();
+  for (var v = first; v <= last + step; v += step) {
+    var sx = Math.round(toView(P(fromU(v), 0)).x) + .5;
+    if (sx < 0 || sx > rh.width / dpr) continue;
+    ctxH.moveTo(sx, 18); ctxH.lineTo(sx, 12);
+    ctxH.fillText(fmt(round(v)), sx + 2, 9);
+  }
+  ctxH.stroke();
+  ctxV.beginPath();
+  for (var w = Math.floor(toU(vb.top) / step) * step; w <= lastV + step; w += step) {
+    var sy = Math.round(toView(P(0, fromU(w))).y) + .5;
+    if (sy < 0 || sy > rv.height / dpr) continue;
+    ctxV.moveTo(18, sy); ctxV.lineTo(12, sy);
+    ctxV.save(); ctxV.translate(9, sy + 2); ctxV.rotate(-Math.PI / 2); ctxV.fillText(fmt(round(w)), 0, 0); ctxV.restore();
+  }
+  ctxV.stroke();
+}
 function requestOverlay() {
   if (ovPending) return;
   ovPending = true;
@@ -302,6 +399,7 @@ function drawOverlay() {
     ctx.strokeRect(a.x + .5, a.y + .5, b.x - a.x, b.y - a.y);
     ctx.setLineDash([]);
   }
+  drawRulers();
   if (S.guide) {
     ctx.strokeStyle = '#ff4fa3';
     ctx.lineWidth = 1;
@@ -1850,34 +1948,62 @@ function openFile(file) {
   };
   rd.readAsText(file);
 }
-function buildSvg() {
+// Export area: 'page' = the page rectangle, 'sel' = selected objects, 'all' = bounds of every visible object.
+// Rulers and the selection overlay are canvas-only, so they never reach the output.
+function exportArea() {
+  var v = $('#exArea') ? $('#exArea').value : 'page';
+  if (v === 'sel') {
+    var sel = S.selection.filter(inserted);
+    if (!sel.length) { setHint('Pilih objek dulu untuk area Seleksi, memakai Halaman'); return 'page'; }
+  }
+  return v;
+}
+function exportItems(area) {
+  var out = [];
+  if (area === 'sel') return S.selection.filter(inserted).filter(function (i) { return i.layer && i.layer.visible; });
+  layers().forEach(function (l) {
+    if (!l.visible) return;
+    l.children.forEach(function (c) { if (c.visible) out.push(c); });
+  });
+  return out;
+}
+function buildSvg(area, scale) {
+  area = area || 'page';
+  scale = scale || 1;
+  var vb, items = exportItems(area);
+  if (area === 'page') vb = R(0, 0, S.pageW, S.pageH);
+  else {
+    var b = null;
+    items.forEach(function (c) { if (!c.isEmpty()) b = b ? b.unite(c.bounds) : c.bounds.clone(); });
+    vb = b || R(0, 0, S.pageW, S.pageH);
+  }
   var svg = document.createElementNS(SVGNS, 'svg');
   svg.setAttribute('xmlns', SVGNS);
   svg.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
-  svg.setAttribute('width', S.pageW);
-  svg.setAttribute('height', S.pageH);
-  svg.setAttribute('viewBox', '0 0 ' + S.pageW + ' ' + S.pageH);
+  svg.setAttribute('width', Math.round(vb.width * scale));
+  svg.setAttribute('height', Math.round(vb.height * scale));
+  svg.setAttribute('viewBox', round(vb.x) + ' ' + round(vb.y) + ' ' + round(vb.width) + ' ' + round(vb.height));
+  // One group per layer keeps the layer structure of the document in the output.
   layers().forEach(function (l) {
     if (!l.visible) return;
     var g = document.createElementNS(SVGNS, 'g');
-    l.children.forEach(function (c) {
-      if (!c.visible) return;
-      g.appendChild(c.exportSVG({ asString: false }));
-    });
-    svg.appendChild(g);
+    var kids = items.filter(function (c) { return c.layer === l; });
+    kids.forEach(function (c) { g.appendChild(c.exportSVG({ asString: false })); });
+    if (kids.length) svg.appendChild(g);
   });
-  return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(svg);
+  return { text: '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(svg), w: Math.round(vb.width * scale), h: Math.round(vb.height * scale) };
 }
 function exportSvg() {
-  download('evodraw-' + stamp() + '.svg', new Blob([buildSvg()], { type: 'image/svg+xml' }));
-  setHint('Ekspor SVG selesai');
+  var area = exportArea();
+  download('evodraw-' + stamp() + '.svg', new Blob([buildSvg(area, 1).text], { type: 'image/svg+xml' }));
+  setHint('Ekspor SVG selesai (' + area + ')');
 }
 function exportPng() {
   var scale = num($('#pngScale').value, 1);
   var transparent = $('#pngTransparent').checked;
-  var W = Math.round(S.pageW * scale), H = Math.round(S.pageH * scale);
-  var svgText = buildSvg().replace('width="' + S.pageW + '"', 'width="' + W + '"').replace('height="' + S.pageH + '"', 'height="' + H + '"');
-  var url = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }));
+  var area = exportArea();
+  var built = buildSvg(area, scale), W = built.w, H = built.h;
+  var url = URL.createObjectURL(new Blob([built.text], { type: 'image/svg+xml' }));
   var img = new Image();
   img.onload = function () {
     var c = document.createElement('canvas');
@@ -1956,6 +2082,7 @@ var ACTIONS = {
   undo: doUndo,
   redo: doRedo,
   fit: fitPage,
+  fitAll: fitAll,
   zoomIn: function () { zoomCenter(1.25); },
   zoomOut: function () { zoomCenter(0.8); },
   weld: function () { booleanSel('weld'); },
@@ -2016,23 +2143,23 @@ function wireToolbar() {
 
 function buildPalette() {
   var box = $('#palette');
-  var none = document.createElement('button');
-  none.className = 'sw none';
-  none.title = 'Tanpa warna (klik = isi, klik kanan = garis)';
+  var none = $('#palNone');
   none.onclick = function () {
     if (S.selection.length) mutate(function () { forSel(function (i) { i.fillColor = null; }); });
-    else S.defFill = null;
+    else { S.defFill = null; refreshAll(); }
   };
   none.oncontextmenu = function (ev) {
     ev.preventDefault();
     if (S.selection.length) mutate(function () { forSel(function (i) { i.strokeColor = null; }); });
+    else { S.defStroke = null; refreshAll(); }
   };
-  box.appendChild(none);
+  longPress(none, function () { none.oncontextmenu({ preventDefault: function () {} }); });
   PALETTE.forEach(function (col) {
     var b = document.createElement('button');
     b.className = 'sw';
     b.style.background = col;
     b.title = col + ' (klik = isi, klik kanan = garis)';
+    b.setAttribute('aria-label', 'Warna ' + col);
     b.onclick = function () {
       if (S.selection.length) mutate(function () { forSel(function (i) { i.fillColor = col; }); });
       else { S.defFill = col; setHint('Isi default: ' + col); refreshAll(); }
@@ -2045,7 +2172,23 @@ function buildPalette() {
     longPress(b, function () { b.oncontextmenu({ preventDefault: function () {} }); });
     box.appendChild(b);
   });
-  longPress(none, function () { none.oncontextmenu({ preventDefault: function () {} }); });
+  // Arrow buttons scroll the strip one step at a time.
+  var step = function (dir) { return function () { box.scrollBy({ top: dir * 60, behavior: 'smooth' }); }; };
+  $('#palUp').onclick = step(-1);
+  $('#palDown').onclick = step(1);
+}
+function refreshIndicators() {
+  var fillSw = $('#indFill .ind'), strokeSw = $('#indStroke .ind');
+  var sel = S.selection.filter(inserted);
+  var fillC = sel.length ? (sel.length === 1 ? firstFill(sel[0]) : null) : S.defFill;
+  var strokeC = sel.length === 1 ? (sel[0].strokeColor || null) : (sel.length ? null : S.defStroke);
+  var fh = fillC && fillC.toCSS ? fillC.toCSS(true) : null;
+  var sh = strokeC && strokeC.toCSS ? strokeC.toCSS(true) : (typeof strokeC === 'string' ? strokeC : null);
+  fillSw.style.background = fh || 'linear-gradient(to top right,transparent calc(50% - 0.7px),#e33 calc(50% - 0.7px),#e33 calc(50% + 0.7px),transparent calc(50% + 0.7px))';
+  strokeSw.style.background = sh || 'transparent';
+  strokeSw.style.borderColor = sh ? '#111' : '#777';
+  $('#indFill span').textContent = 'Isi: ' + (fh ? fh.toUpperCase() : 'tanpa');
+  $('#indStroke span').textContent = 'Garis: ' + (sh ? sh.toUpperCase() : 'tanpa');
 }
 
 function wireStage() {

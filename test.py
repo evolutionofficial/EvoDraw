@@ -13,6 +13,8 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 HTML = 'file://' + os.path.join(ROOT, 'dist', 'EvoDraw.html')
 SHOT = os.path.join(ROOT, 'shot.png')
 MOBILE_SHOT = os.path.join(ROOT, 'mobile.png')
+UI_SHOT = os.path.join(ROOT, 'ui.png')
+UI_MOBILE_SHOT = os.path.join(ROOT, 'ui-mobile.png')
 MM = 96 / 25.4
 
 results = []
@@ -42,6 +44,15 @@ def paths(pg):
 
 def item_count(pg):
     return pg.evaluate("paper.project.layers.reduce(function(n,l){return n+l.children.length},0)")
+
+
+def _re_vb(svg):
+    """viewBox of an exported SVG as four floats, or None."""
+    import re
+    m = re.search(r'viewBox="([^"]+)"', svg)
+    if not m:
+        return None
+    return [float(v) for v in m.group(1).split()]
 
 
 def pick_page_point(pg, x_mm, y_mm):
@@ -202,6 +213,15 @@ def run_phone(browser):
     pg.tap('#tools [data-tool=select]')
     pg.wait_for_timeout(200)
     pg.screenshot(path=MOBILE_SHOT)
+    pal = box('#pal')
+    check('phone: palette is a narrow strip on the right edge', pal[0] + pal[2] > 389 and pal[2] <= 36, pal)
+    check('phone: rulers hidden', pg.evaluate("getComputedStyle(document.getElementById('rulH')).display === 'none'"))
+    check('phone: canvas does not run under the palette strip', box('#stage')[0] + box('#stage')[2] <= pal[0] + 1, (box('#stage'), pal))
+    pg.set_viewport_size({'width': 390, 'height': 700})
+    pg.wait_for_timeout(300)
+    pg.screenshot(path=UI_MOBILE_SHOT)
+    pg.set_viewport_size({'width': 390, 'height': 844})
+    pg.wait_for_timeout(200)
     check('phone: no console or page errors', not errors, errors[:5])
     ctx.close()
 
@@ -242,6 +262,44 @@ def run():
         pg.keyboard.press('Control+z')
         check('undo restores two shapes', item_count(pg) == 2, item_count(pg))
 
+        # Toolbox: icon only (no visible text), SVG icons, names kept in title and aria-label.
+        tb_info = pg.evaluate("[...document.querySelectorAll('#tools button')].map(b => ({text: b.textContent.trim(), svg: !!b.querySelector('svg'), t: b.title, a: b.getAttribute('aria-label')}))")
+        check('toolbox: 13 icon buttons with no visible text',
+              len(tb_info) == 13 and all(x['text'] == '' and x['svg'] for x in tb_info), tb_info[:2])
+        check('toolbox: title and aria-label keep Indonesian name and key',
+              all(x['t'] and x['t'] == x['a'] for x in tb_info), [x['t'] for x in tb_info][:3])
+        tb_w = pg.evaluate("document.getElementById('tools').getBoundingClientRect().width")
+        check('toolbox: desktop column about 44px wide', abs(tb_w - 44) < 2, tb_w)
+
+        # Defaults: the rectangle is hollow with a black 1px outline.
+        rect0 = pg.evaluate("(function(){var r=paper.project.getItems({data:{kind:'rect'}})[0];return [r.fillColor, r.strokeColor && r.strokeColor.toCSS(true), r.strokeWidth]})()")
+        check('default shape: no fill, black 1px stroke', rect0[0] is None and rect0[1] == '#000000' and rect0[2] == 1, rect0)
+
+        # Hollow shape: a click inside the unfilled rectangle (away from the ellipse) selects it.
+        pg.click('#tools [data-tool=select]')
+        click(pg, *pick_page_point(pg, 30, 25))
+        hollow = pg.evaluate("evoDraw.sel().map(function(i){return i.data && i.data.kind})")
+        check('click inside hollow rectangle selects it', hollow == ['rect'], hollow)
+
+        # Palette: left click fills, right click outlines the selection.
+        pg.click('#palette .sw[aria-label="Warna #ff0000"]')
+        pg.click('#palette .sw[aria-label="Warna #0000ff"]', button='right')
+        pal_fill = pg.evaluate("evoDraw.sel()[0].fillColor && evoDraw.sel()[0].fillColor.toCSS(true)")
+        pal_stroke = pg.evaluate("evoDraw.sel()[0].strokeColor && evoDraw.sel()[0].strokeColor.toCSS(true)")
+        check('palette left click fills, right click outlines', pal_fill == '#ff0000' and pal_stroke == '#0000ff', (pal_fill, pal_stroke))
+        pg.evaluate("evoDraw.select([])")
+        pg.click('#palette .sw[aria-label="Warna #00ff00"]')
+        default_fill = pg.evaluate("evoDraw.S.defFill")
+        check('palette click with nothing selected sets default fill', default_fill == '#00ff00', default_fill)
+        pg.click('#palNone')
+        check('no-colour box clears default fill', pg.evaluate("evoDraw.S.defFill") is None)
+        palette_n = pg.evaluate("document.querySelectorAll('#palette .sw').length")
+        check('palette has at least 50 colours', palette_n >= 50, palette_n)
+        check('no palette at the bottom of the window', pg.evaluate("!document.querySelector('#bottom #palette')"))
+        pal_box = pg.evaluate("(function(){var r=document.getElementById('pal').getBoundingClientRect();return [r.left,r.width,window.innerWidth]})()")
+        check('palette is a strip on the right edge', pal_box[2] - pal_box[0] - pal_box[1] < 2 and pal_box[1] <= 40, pal_box)
+        check('rulers drawn on desktop', pg.evaluate("(function(){var r=document.getElementById('rulH');return r.width>0 && r.height>0})()"))
+
         # 2. Pen path: three clicks then Enter.
         pg.click('#tools [data-tool=pen]')
         pts = [pick_page_point(pg, 20, 120), pick_page_point(pg, 60, 150), pick_page_point(pg, 100, 120)]
@@ -274,6 +332,59 @@ def run():
         check('svg export has no page background rect', '<rect' not in svg or 'width="794"' not in svg)
         check('svg export contains shapes', svg.count('<path') >= 3, svg.count('<path'))
         check('svg export contains text', 'Halo Evo' in svg)
+
+        # 4b. Free workspace: an object drawn off the page, export areas, Muat semua.
+        pg.evaluate("evoDraw.select([])")
+        check('initial fit leaves the page at most 70% of the canvas width',
+              pg.evaluate("paper.view.zoom * 794 <= 0.7 * paper.view.viewSize.width + 1"), pg.evaluate("paper.view.zoom"))
+        pg.click('#tools [data-tool=rect]')
+        ox1, oy1 = pick_page_point(pg, -60, -40)
+        ox2, oy2 = pick_page_point(pg, -20, -10)
+        drag(pg, ox1, oy1, ox2, oy2)
+        off = pg.evaluate("(function(){var r=paper.project.getItems({data:{kind:'rect'}}).filter(function(i){return i.bounds.left<0})[0];return r?[r.bounds.left,r.bounds.top,r.bounds.width]:null})()")
+        check('object drawn off the page is kept', off is not None and abs(off[0] - (-60 * MM)) < 1, off)
+        pg.click('#tools [data-tool=select]')
+
+        pg.select_option('#exArea', 'all')
+        with pg.expect_download() as dl:
+            pg.click('button[data-act=exportSvg]')
+        all_path = os.path.join(tempfile.mkdtemp(prefix='evo_'), 'all.svg')
+        dl.value.save_as(all_path)
+        with open(all_path, encoding='utf-8') as f:
+            all_svg = f.read()
+        vb_all = _re_vb(all_svg)
+        check('"Semua gambar" export contains the off-page object', vb_all is not None and vb_all[0] < -50 and vb_all[1] < -30, vb_all)
+
+        pg.select_option('#exArea', 'page')
+        with pg.expect_download() as dl:
+            pg.click('button[data-act=exportSvg]')
+        page_path = os.path.join(tempfile.mkdtemp(prefix='evo_'), 'page.svg')
+        dl.value.save_as(page_path)
+        with open(page_path, encoding='utf-8') as f:
+            page_svg = f.read()
+        check('"Halaman" export viewBox is the page', 'viewBox="0 0 794 1123"' in page_svg)
+        check('"Halaman" export has no selection colour or rulers', '#2d8cff' not in page_svg.lower() and '<rect' not in page_svg)
+
+        pg.select_option('#exArea', 'sel')
+        pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}}).filter(function(i){return i.bounds.left<0})[0]])")
+        with pg.expect_download() as dl:
+            pg.click('button[data-act=exportSvg]')
+        sel_path = os.path.join(tempfile.mkdtemp(prefix='evo_'), 'sel.svg')
+        dl.value.save_as(sel_path)
+        with open(sel_path, encoding='utf-8') as f:
+            sel_vb = _re_vb(f.read())
+        check('"Seleksi" export is cropped to the selected object', sel_vb is not None and sel_vb[2] < 60 * MM and sel_vb[0] < -50, sel_vb)
+        pg.select_option('#exArea', 'page')
+
+        pg.evaluate("evoDraw.select([])")
+        pg.click('button[data-act=fitAll]')
+        pg.wait_for_timeout(100)
+        fa = pg.evaluate("(function(){var b=paper.view.bounds;var r=paper.project.getItems({data:{kind:'rect'}})[0].bounds;return b.contains(r)})()")
+        check('Muat semua brings every object into view', fa)
+
+        # Screenshot with shapes inside and outside the page.
+        pg.wait_for_timeout(200)
+        pg.screenshot(path=UI_SHOT)
 
         # 5. Precise N-gon and mm sizing.
         pg.evaluate("evoDraw.select([])")
@@ -355,10 +466,11 @@ def run():
 
         # 7b. Color fields: HEX, then CMYK -> RGB.
         pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'ellipse'}}).length ? paper.project.getItems({data:{kind:'ellipse'}})[0] : paper.project.getItems({data:{kind:'rect'}})[0]])")
+        # Shapes start hollow (no fill), so switch the fill type to Solid first, then type the HEX.
+        pg.evaluate("""() => { const sel = document.querySelector('#boxFill select'); sel.value = 'solid'; sel.dispatchEvent(new Event('change')); }""")
         pg.evaluate("""() => { const h = document.querySelector('#boxFill input[type=text]'); h.value = '#ff0000'; h.dispatchEvent(new Event('change')); }""")
         f1 = pg.evaluate("evoDraw.sel()[0].fillColor.toCSS(true)")
-        pg.evaluate("""() => { const sel = document.querySelector('#boxFill select'); sel.value = 'solid'; sel.dispatchEvent(new Event('change')); }""")
-        check('HEX input sets solid fill', f1 == '#ff0000' or pg.evaluate("evoDraw.sel()[0].fillColor.toCSS(true)") == '#ff0000', f1)
+        check('HEX input sets solid fill', f1 == '#ff0000', f1)
         ins = pg.query_selector_all('#boxFill .crow input')
         ins[0].fill('0'); ins[1].fill('0'); ins[2].fill('255'); ins[2].press('Enter')
         f2 = pg.evaluate("evoDraw.sel()[0].fillColor.toCSS(true)")
