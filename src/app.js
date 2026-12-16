@@ -46,6 +46,7 @@ var S = {
   tool: 'select',
   selection: [],
   showGrid: false, snapGrid: false, snapPage: false, gridSize: 10,
+  showRulers: true, nudge: 1, dupX: 10, dupY: 10,
   defFill: null, defStroke: '#000000', defStrokeWidth: 1, defSides: 5, units: 'mm',
   textFill: '#000000', fontFamily: 'Arial', fontSize: 36,
   undo: [], redo: [], clip: [],
@@ -144,7 +145,7 @@ function restore(str) {
   S.pen = null; S.textEdit && cancelText(); S.node = { path: null, seg: -1 };
   setSelectionRaw([]);
   var keep = new paper.Layer();
-  paper.project.layers.forEach(function (l) { if (l !== keep) l.remove(); });
+  layers().forEach(function (l) { if (l !== keep) l.remove(); });
   paper.project.importJSON(s.j);
   keep.remove();
   S.pageW = s.w; S.pageH = s.h;
@@ -193,13 +194,24 @@ function afterChange() {
   refreshAll();
 }
 function refreshAll() {
+  applyRulerMode();
   updatePage();
   refreshLayers();
   refreshProps();
+  refreshPropBar();
+  refreshMenus();
   refreshTools();
   refreshIndicators();
   requestOverlay();
   scheduleSave();
+}
+// Rulers can be hidden; the canvas then takes their space, so the stage has to be resized.
+function applyRulerMode() {
+  var off = !S.showRulers;
+  if (document.body.classList.contains('no-rulers') !== off) {
+    document.body.classList.toggle('no-rulers', off);
+    resizeStage();
+  }
 }
 function scheduleSave() {
   clearTimeout(saveTimer);
@@ -240,7 +252,8 @@ function setTool(t) {
 function refreshTools() {
   $$('#tools button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tool') === S.tool); });
   $$('[data-tog]').forEach(function (b) {
-    b.setAttribute('aria-pressed', S[b.getAttribute('data-tog')] ? 'true' : 'false');
+    var on = S[b.getAttribute('data-tog')] ? 'true' : 'false';
+    b.setAttribute(b.getAttribute('role') === 'menuitemcheckbox' ? 'aria-checked' : 'aria-pressed', on);
   });
   var hint = $('#hint');
   if (!hint.dataset.sticky) hint.textContent = HINTS[S.tool] || '';
@@ -256,6 +269,12 @@ function updatePage() {
   pg.style.width = (br.x - tl.x) + 'px';
   pg.style.height = (br.y - tl.y) + 'px';
   $('#zoomLbl').textContent = Math.round(v.zoom * 100) + ' %';
+  var zs = $('#zoomSel');
+  if (zs) {
+    var cur = Math.round(v.zoom * 100);
+    zs.options[0].textContent = cur + ' %';
+    zs.value = [25, 50, 100, 200, 400].indexOf(cur) >= 0 ? String(cur) : 'cur';
+  }
   requestOverlay();
 }
 function clampZoom(z) { return Math.min(64, Math.max(0.05, z)); }
@@ -1203,7 +1222,7 @@ function duplicateSel() {
   mutate(function () {
     forSel(function (i) {
       var n = i.clone({ insert: true });
-      n.translate(P(10, 10));
+      n.translate(P(S.dupX, S.dupY));
       made.push(n);
     });
   });
@@ -1729,6 +1748,7 @@ function applyTransform(which, val) {
       sel.forEach(function (i) { i.scale(sx, sy, B.topLeft); });
     } else if (which === 'rot') {
       if (sel.length === 1) sel[0].rotate(v - sel[0].getRotation(), B.center);
+      else sel.forEach(function (i) { i.rotate(v, B.center); });
     }
   });
 }
@@ -2188,7 +2208,7 @@ var ACTIONS = {
     mutate(function () {
       paper.project.clear && 0;
       var keep = new paper.Layer();
-      paper.project.layers.forEach(function (l) { if (l !== keep) l.remove(); });
+      layers().forEach(function (l) { if (l !== keep) l.remove(); });
       keep.name = 'Layer 1';
       keep.activate();
       S.pageW = 794; S.pageH = 1123;
@@ -2198,16 +2218,33 @@ var ACTIONS = {
   },
   open: function () { $('#fileOpen').click(); },
   save: saveFile,
-  importSvg: function () { $('#fileSvg').click(); },
-  importImg: function () { $('#fileImg').click(); },
-  exportSvg: exportSvg,
-  exportPng: exportPng,
+  importFile: function () { $('#fileImport').click(); },
+  exportSvgDlg: function () { openExport('svg'); },
+  exportPngDlg: function () { openExport('png'); },
+  export: function () { openExport($('#exFmt').value); },
   undo: doUndo,
   redo: doRedo,
-  fit: fitPage,
-  fitAll: fitAll,
+  cut: cutSel,
+  copy: copySel,
+  paste: pasteClip,
+  duplicate: duplicateSel,
+  stepRepeat: function () { revealPanel('secRepeat', 'rpN'); },
+  selectAll: selectAll,
+  delete: deleteSel,
   zoomIn: function () { zoomCenter(1.25); },
   zoomOut: function () { zoomCenter(0.8); },
+  fit: fitPage,
+  fitAll: fitAll,
+  pageSetup: function () { setSelectionRaw([]); refreshAll(); revealPanel('secPage', 'pgPreset'); },
+  addLayer: addLayer,
+  textTool: function () { setTool('text'); },
+  editText: function () {
+    var t = S.selection.filter(function (i) { return inserted(i) && i._class === 'PointText'; })[0];
+    if (t) beginTextEdit(t, null);
+  },
+  toCurves: convertToCurves,
+  toBitmapPanel: function () { revealPanel('secBitmap', 'dpiSel'); },
+  tracePanel: function () { revealPanel('secBitmap', 'trPreset'); },
   weld: function () { booleanSel('weld'); },
   trim: function () { booleanSel('trim'); },
   intersect: function () { booleanSel('intersect'); },
@@ -2253,15 +2290,330 @@ function wireToolbar() {
     if (this.files && this.files[0]) openFile(this.files[0]);
     this.value = '';
   });
-  $('#fileSvg').addEventListener('change', function () {
+  // One picker for both kinds: SVG becomes vector objects, anything else a raster image.
+  $('#fileImport').addEventListener('change', function () {
     var f = this.files && this.files[0];
-    if (f) { var rd = new FileReader(); rd.onload = function () { importSvgText(String(rd.result)); }; rd.readAsText(f); }
+    if (f) {
+      if (/svg/i.test(f.type) || /\.svg$/i.test(f.name)) {
+        var rd = new FileReader();
+        rd.onload = function () { importSvgText(String(rd.result)); };
+        rd.readAsText(f);
+      } else importImage(f);
+    }
     this.value = '';
   });
-  $('#fileImg').addEventListener('change', function () {
-    if (this.files && this.files[0]) importImage(this.files[0]);
-    this.value = '';
+  $('#zoomSel').addEventListener('change', function () {
+    var v = this.value;
+    if (v === 'page') fitPage();
+    else if (v === 'all') fitAll();
+    else if (v !== 'cur') zoomCenter(+v / 100 / zoom());
+    refreshAll();
   });
+}
+
+/* ---------- menus, property bar, export dialog ---------- */
+var IS_MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
+// Shortcuts are written as Cmd+X in the markup: the command key on Mac, Ctrl elsewhere.
+function keyLabel(s) {
+  return IS_MAC ? s.replace(/Cmd\+/g, '⌘').replace(/Shift\+/g, '⇧').replace(/\+/g, '') : s.replace(/Cmd/g, 'Ctrl');
+}
+function labelShortcuts() {
+  $$('#topbar .kb').forEach(function (e) { e.textContent = keyLabel(e.textContent); });
+  $$('#topbar [data-tip]').forEach(function (e) { e.title = keyLabel(e.getAttribute('data-tip')); });
+}
+
+function anyMenuOpen() { return document.querySelector('#topbar .menu.open'); }
+function setExpanded(el, on) { if (el) el.setAttribute('aria-expanded', on ? 'true' : 'false'); }
+function closeMenus() {
+  $$('#topbar .menu.open').forEach(function (m) { m.classList.remove('open'); setExpanded(m.querySelector(':scope > .mtitle'), false); });
+  $$('#topbar .sub.open').forEach(function (s) { s.classList.remove('open'); setExpanded(s.querySelector(':scope > .subt'), false); });
+}
+function openMenu(m) {
+  closeMenus();
+  m.classList.add('open');
+  setExpanded(m.querySelector(':scope > .mtitle'), true);
+}
+function openSub(s) {
+  Array.prototype.forEach.call(s.parentNode.querySelectorAll(':scope > .sub.open'), function (o) {
+    o.classList.remove('open');
+    setExpanded(o.querySelector(':scope > .subt'), false);
+  });
+  s.classList.add('open');
+  setExpanded(s.querySelector(':scope > .subt'), true);
+}
+// Enabled items of one dropdown, in order (a submenu counts as its title button).
+function ddItems(dd) {
+  var out = [];
+  Array.prototype.forEach.call(dd.children, function (c) {
+    if (c.classList.contains('mi') && !c.disabled) out.push(c);
+    else if (c.classList.contains('sub')) {
+      var t = c.querySelector(':scope > .subt');
+      if (!t.disabled) out.push(t);
+    }
+  });
+  return out;
+}
+function wireMenus() {
+  $$('#topbar .menu > .mtitle').forEach(function (t) {
+    var m = t.parentNode;
+    t.addEventListener('click', function () {
+      var was = m.classList.contains('open');
+      closeMenus();
+      if (!was) openMenu(m);
+    });
+    // Once one menu of a bar is open, hovering its neighbour switches to it (desktop only).
+    t.addEventListener('mouseenter', function () {
+      var cur = anyMenuOpen();
+      if (!isPhone() && cur && cur !== m && cur.parentNode === m.parentNode) openMenu(m);
+    });
+  });
+  $$('#topbar .subt').forEach(function (t) {
+    var s = t.parentNode;
+    t.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (s.classList.contains('open')) { s.classList.remove('open'); setExpanded(t, false); }
+      else openSub(s);
+    });
+    t.addEventListener('mouseenter', function () {
+      if (!isPhone() && s.parentNode.closest('.menu.open')) openSub(s);
+    });
+  });
+  $$('#topbar .mi:not(.subt)').forEach(function (b) {
+    b.addEventListener('click', function () { closeMenus(); });
+  });
+  document.addEventListener('pointerdown', function (ev) {
+    if (isPhone() || !anyMenuOpen()) return;
+    if (!ev.target.closest || !ev.target.closest('#topbar .menu')) closeMenus();
+  });
+}
+// Keys while a menu is open: arrows move, Right/Left switch menus or submenus, Esc closes.
+function onMenuKeys(ev) {
+  var m = anyMenuOpen();
+  if (!m) return;
+  var k = ev.key, act = document.activeElement;
+  var stop = function () { ev.preventDefault(); ev.stopPropagation(); };
+  if (k === 'Tab') { closeMenus(); return; }
+  if (k === 'Escape') {
+    var title = m.querySelector(':scope > .mtitle');
+    closeMenus();
+    title.focus();
+    return stop();
+  }
+  var inner = act && act.closest ? act.closest('#topbar .dd') : null;
+  var dd = inner && m.contains(inner) ? inner : m.querySelector(':scope > .dd');
+  if (k === 'ArrowDown' || k === 'ArrowUp') {
+    var items = ddItems(dd), n = items.length;
+    if (n) {
+      var i = items.indexOf(act);
+      var j = k === 'ArrowDown' ? (i + 1) % n : (i < 0 ? n - 1 : (i - 1 + n) % n);
+      items[j].focus();
+    }
+    return stop();
+  }
+  if (k === 'ArrowRight' && act && act.classList && act.classList.contains('subt')) {
+    var sub = act.parentNode;
+    openSub(sub);
+    var first = ddItems(sub.querySelector(':scope > .dd'))[0];
+    if (first) first.focus();
+    return stop();
+  }
+  if (k === 'ArrowLeft' && dd.parentNode.classList.contains('sub')) {
+    var parent = dd.parentNode, pt = parent.querySelector(':scope > .subt');
+    parent.classList.remove('open');
+    setExpanded(pt, false);
+    pt.focus();
+    return stop();
+  }
+  if (k === 'ArrowRight' || k === 'ArrowLeft') {
+    var ms = Array.prototype.filter.call(m.parentNode.children, function (c) { return c.classList.contains('menu'); });
+    var next = ms[(ms.indexOf(m) + (k === 'ArrowRight' ? 1 : ms.length - 1)) % ms.length];
+    if (next !== m) {
+      openMenu(next);
+      next.querySelector(':scope > .mtitle').focus();
+    }
+    return stop();
+  }
+}
+
+function exportOpen() { var d = $('#exDlg'); return !!d && !d.hidden; }
+function openExport(fmt) {
+  closeMenus();
+  $('#exFmt').value = fmt === 'png' ? 'png' : 'svg';
+  syncExport();
+  $('#exDlg').hidden = false;
+  $('#exGo').focus();
+}
+function syncExport() {
+  var png = $('#exFmt').value === 'png';
+  $('#exPng').hidden = !png;
+  $('#exTitle').textContent = png ? 'Export PNG' : 'Export SVG';
+}
+function closeExport() { $('#exDlg').hidden = true; }
+function runExport() {
+  var png = $('#exFmt').value === 'png';
+  closeExport();
+  if (png) exportPng(); else exportSvg();
+  refreshAll();
+}
+function wireExport() {
+  $('#exFmt').addEventListener('change', syncExport);
+  $('#exCancel').addEventListener('click', closeExport);
+  $('#exGo').addEventListener('click', runExport);
+  $('#exDlg').addEventListener('click', function (ev) { if (ev.target === this) closeExport(); });
+}
+// Capture phase: an open menu or export dialog takes the keys, so canvas shortcuts do not fire under it.
+function onCaptureKeys(ev) {
+  if (exportOpen()) {
+    var tag = ev.target && ev.target.tagName;
+    if (ev.key === 'Escape') closeExport();
+    else if (ev.key === 'Enter' && tag !== 'SELECT' && tag !== 'BUTTON' && tag !== 'INPUT') runExport();
+    if (ev.key !== 'Tab' && !/^(SELECT|INPUT|TEXTAREA|BUTTON)$/.test(tag || '')) ev.stopPropagation();
+    return;
+  }
+  onMenuKeys(ev);
+}
+
+// Menu items that need a selection of some kind are greyed out when the selection does not allow them.
+var NEED = {
+  undo: function () { return S.undo.length > 0; },
+  redo: function () { return S.redo.length > 0; },
+  paste: function () { return S.clip.length > 0; },
+  sel: function (c) { return c.n >= 1; },
+  sel2: function (c) { return c.n >= 2; },
+  sel3: function (c) { return c.n >= 3; },
+  paths2: function (c) { return c.paths >= 2; },
+  group: function (c) { return c.groups >= 1; },
+  text: function (c) { return c.texts >= 1; },
+  text1: function (c) { return c.n === 1 && c.texts === 1; },
+  raster: function (c) { return c.rasters >= 1; },
+  bitmapable: function (c) { return c.n > c.rasters; }
+};
+function refreshMenus() {
+  var sel = S.selection.filter(inserted);
+  var c = {
+    n: sel.length,
+    paths: sel.filter(isPath).length,
+    groups: sel.filter(function (i) { return i._class === 'Group'; }).length,
+    texts: sel.filter(function (i) { return i._class === 'PointText'; }).length,
+    rasters: sel.filter(function (i) { return i._class === 'Raster'; }).length
+  };
+  $$('#topbar [data-need]').forEach(function (b) {
+    var f = NEED[b.getAttribute('data-need')];
+    b.disabled = f ? !f(c) : false;
+  });
+}
+
+// Shows a side-panel section (or the properties sheet on a phone) and focuses one of its fields.
+function revealPanel(sec, field) {
+  if (isPhone()) { setSheet('props'); return; }
+  var el = $('#' + sec), side = $('#side');
+  if (el && el.offsetParent) side.scrollTop = Math.max(0, el.offsetTop - 8);
+  var f = $('#' + field);
+  if (f && f.offsetParent) f.focus();
+}
+function setOrientation(landscape) {
+  if (S.pageW === S.pageH || (S.pageW > S.pageH) === landscape) return;
+  mutate(function () { var t = S.pageW; S.pageW = S.pageH; S.pageH = t; });
+  fitPage();
+}
+function convertToCurves() {
+  var sel = S.selection.filter(inserted);
+  if (sel.some(function (i) { return i._class === 'PointText'; })) return textToCurves();
+  var shapes = sel.filter(function (i) { return i.data && i.data.kind; });
+  if (!shapes.length) return setHint('Objek ini sudah berupa kurva');
+  mutate(function () { shapes.forEach(function (i) { delete i.data.kind; delete i.data.radius; delete i.data.sides; }); });
+}
+function setPressed(id, on) { var el = $('#' + id); if (el) el.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+
+// Property bar: sections for nothing / one / several objects. Fields hand their values to the
+// right-hand panel's own inputs and handlers, so both stay in step and share the same undo.
+function refreshPropBar() {
+  var pb = $('#propbar');
+  if (!pb) return;
+  var sel = S.selection.filter(inserted);
+  var one = sel.length === 1 ? sel[0] : null;
+  var texts = sel.filter(function (i) { return i._class === 'PointText'; });
+  var rasters = sel.filter(function (i) { return i._class === 'Raster'; });
+  var kind = one && one.data ? one.data.kind : null;
+  var sides = kind === 'polygon' || kind === 'star';
+  var flags = {
+    none: sel.length === 0, sel: sel.length > 0, one: !!one, multi: sel.length > 1,
+    rect: kind === 'rect', sides: sides, text: texts.length > 0, raster: rasters.length > 0
+  };
+  pb.setAttribute('data-ctx', sel.length === 0 ? 'none' : sel.length === 1 ? 'one' : 'multi');
+  $$('#propbar [data-show]').forEach(function (g) { g.hidden = !flags[g.getAttribute('data-show')]; });
+  setVal('pbPreset', presetName());
+  setVal('pbPgW', fmt(round(toU(S.pageW))));
+  setVal('pbPgH', fmt(round(toU(S.pageH))));
+  setVal('pbUnit', S.units);
+  setVal('pbNudge', fmt(round(toU(S.nudge))));
+  setVal('pbDupX', fmt(round(toU(S.dupX))));
+  setVal('pbDupY', fmt(round(toU(S.dupY))));
+  setPressed('pbPortrait', S.pageH >= S.pageW);
+  setPressed('pbLandscape', S.pageW > S.pageH);
+  if (sel.length) {
+    var B = selBounds(sel);
+    setVal('pbX', fmt(round(toU(B.left))));
+    setVal('pbY', fmt(round(toU(B.top))));
+    setVal('pbW', fmt(round(toU(B.width))));
+    setVal('pbH', fmt(round(toU(B.height))));
+    setVal('pbRot', one ? fmt(round(one.getRotation())) : '');
+    setPressed('pbLock', $('#pLock').checked);
+    if (one) {
+      setVal('pbStroke', fmt(round(one.strokeWidth || 0)));
+      if (kind === 'rect') setVal('pbRadius', fmt(round(toU(one.data.radius || 0))));
+      if (sides) setVal('pbSides', one.data.sides || 5);
+    }
+  }
+  if (texts.length) {
+    var t = texts[0];
+    setVal('pbFont', t.fontFamily);
+    setVal('pbSize', fmt(round(t.fontSize)));
+    setVal('pbAlign', t.justification || 'left');
+    setPressed('pbBold', t.fontWeight === 'bold');
+    setPressed('pbItalic', t.fontStyle === 'italic');
+  }
+}
+function wirePropBar() {
+  // Each field forwards its value to the panel input it mirrors, then fires that input's change.
+  var fwd = function (bar, side) {
+    $('#' + bar).addEventListener('change', function () {
+      var el = $('#' + side);
+      el.value = this.value;
+      el.dispatchEvent(new Event('change'));
+      refreshAll();
+    });
+  };
+  fwd('pbPreset', 'pgPreset'); fwd('pbPgW', 'pgW'); fwd('pbPgH', 'pgH'); fwd('pbUnit', 'unitSel');
+  fwd('pbX', 'pX'); fwd('pbY', 'pY'); fwd('pbW', 'pW'); fwd('pbH', 'pH'); fwd('pbRot', 'pRot');
+  fwd('pbStroke', 'pStrokeW'); fwd('pbRadius', 'pRadius'); fwd('pbSides', 'pSides');
+  fwd('pbFont', 'pFont'); fwd('pbSize', 'pFontSize'); fwd('pbAlign', 'pAlign');
+  var nudgeOrOffset = function (id, apply) {
+    $('#' + id).addEventListener('change', function () { var n = parseNum(this.value); if (n !== null) apply(n); refreshAll(); });
+  };
+  nudgeOrOffset('pbNudge', function (n) { if (n > 0) S.nudge = fromU(n); });
+  nudgeOrOffset('pbDupX', function (n) { S.dupX = fromU(n); });
+  nudgeOrOffset('pbDupY', function (n) { S.dupY = fromU(n); });
+  $('#pbPortrait').addEventListener('click', function () { setOrientation(false); refreshAll(); });
+  $('#pbLandscape').addEventListener('click', function () { setOrientation(true); refreshAll(); });
+  $('#pbLock').addEventListener('click', function () { var lk = $('#pLock'); lk.checked = !lk.checked; refreshAll(); });
+  var scale = function () {
+    $('#scW').value = $('#pbScW').value;
+    $('#scH').value = $('#pbScH').value;
+    $('#btnScale').click();
+  };
+  $('#pbScW').addEventListener('change', scale);
+  $('#pbScH').addEventListener('change', scale);
+  $('#pbTrace').addEventListener('click', function () { $('#trGo').click(); });
+  $('#pbBold').addEventListener('click', function () { $('#tBold').click(); });
+  $('#pbItalic').addEventListener('click', function () { $('#tItalic').click(); });
+  // Enter applies a field and leaves it, so Ctrl+Z and the arrow keys then act on the document.
+  $('#propbar').addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') ev.target.blur();
+  });
+  $('#pbFont').innerHTML = $('#pFont').innerHTML;
+  $('#pbScW').value = '100';
+  $('#pbScH').value = '100';
 }
 
 function buildPalette() {
@@ -2377,7 +2729,7 @@ function wireKeys() {
     }
     if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown') {
       ev.preventDefault();
-      var d = ev.shiftKey ? 10 : 1;
+      var d = (ev.shiftKey ? 10 : 1) * S.nudge;
       nudge(k === 'ArrowLeft' ? -d : k === 'ArrowRight' ? d : 0, k === 'ArrowUp' ? -d : k === 'ArrowDown' ? d : 0);
       return;
     }
@@ -2666,8 +3018,13 @@ function init() {
   fitPage();
   lastLandscape = window.innerWidth > window.innerHeight;
   buildPalette();
+  labelShortcuts();
   wireToolbar();
+  wireMenus();
+  wireExport();
   wireProps();
+  wirePropBar();
+  document.addEventListener('keydown', onCaptureKeys, true);
   wireLayerOrderKeys();
   wireStage();
   wireScrollbars();

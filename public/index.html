@@ -19,15 +19,58 @@ label.chk{display:flex;align-items:center;gap:5px;color:#c8ccd6;white-space:nowr
 label.chk input{margin:0}
 .muted{color:#7d8593;margin:6px 0}
 
-#topbar{background:#262932;border-bottom:1px solid #15171c}
-.bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:4px 6px}
-.bar+.bar{border-top:1px solid #1d2028}
+[hidden]{display:none!important}
+:root{--rul:18px}
+body.no-rulers{--rul:0px}
+#topbar{background:#262932;border-bottom:1px solid #15171c;position:relative;z-index:40;flex:none}
 .brand{font-weight:700;color:#8ab4f8;margin-right:6px;letter-spacing:.3px}
-.sep{width:1px;height:20px;background:#3a3f4b;margin:0 4px}
-.zoomctl{display:inline-flex;gap:2px}
-.zoomctl button{padding:4px 9px}
-.bar select{width:auto}
-.bar .chk{display:inline-flex;margin:0;color:#c8ccd6}
+.sep{width:1px;height:20px;background:#3a3f4b;margin:0 4px;flex:none}
+.kb{color:#8f97a8;font-size:11px;font-family:ui-monospace,Menlo,monospace;flex:none}
+
+/* Row 1: menu bar. Each menu is a title button and a dropdown; submenus open to the side. */
+#menubar{display:flex;align-items:stretch;height:26px;padding:0 4px;background:#262932;border-bottom:1px solid #1d2028}
+#menubar .menu{position:relative;display:flex}
+#menubar .mtitle{background:transparent;border-color:transparent;border-radius:0;padding:0 9px;height:100%}
+.menu.open>.mtitle{background:#363c48;color:#fff}
+.menu>.dd{display:none;position:absolute;top:100%;left:0;min-width:230px;background:#2b2f38;border:1px solid #3a3f4b;border-radius:0 0 6px 6px;box-shadow:0 8px 22px rgba(0,0,0,.45);padding:4px 0;z-index:50}
+.menu.open>.dd{display:block}
+.dd .mi{display:flex;align-items:center;justify-content:space-between;gap:28px;width:100%;text-align:left;background:transparent;border:0;border-radius:0;padding:5px 14px 5px 26px;position:relative}
+.dd .mi:hover:not(:disabled),.dd .mi:focus-visible{background:#2d6cdf;color:#fff;outline:none}
+.dd .mi:hover:not(:disabled) .kb,.dd .mi:focus-visible .kb{color:#dbe7ff}
+.dd .mi:disabled{opacity:.4;cursor:default}
+.dd .mi[role=menuitemcheckbox][aria-checked=true]::before{content:'\2713';position:absolute;left:9px;top:4px}
+.msep{border:0;border-top:1px solid #3a3f4b;margin:4px 0}
+.sub{position:relative}
+.sub>.dd{display:none;position:absolute;top:-5px;left:100%;margin-left:-2px;min-width:210px;background:#2b2f38;border:1px solid #3a3f4b;border-radius:0 6px 6px 6px;box-shadow:0 8px 22px rgba(0,0,0,.45);padding:4px 0;z-index:51}
+.sub.open>.dd{display:block}
+.subt .arr{color:#8f97a8;margin-left:auto}
+
+/* Row 2: standard toolbar (icons only). */
+#stdbar{display:flex;align-items:center;gap:2px;height:36px;padding:0 6px;background:#262932;border-bottom:1px solid #1d2028;overflow:hidden;white-space:nowrap}
+#stdbar>button,.pbi{width:28px;height:28px;min-width:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;background:transparent;border-color:transparent;flex:none}
+#stdbar>button svg,.pbi svg{display:block;pointer-events:none}
+#stdbar>button:hover:not(:disabled),.pbi:hover:not(:disabled){background:#353a46}
+#stdbar>button[aria-pressed=true],.pbi[aria-pressed=true]{background:#2d6cdf;border-color:#4d8bff}
+#stdbar select{width:auto;flex:none;margin:0 2px}
+
+/* Row 3: property bar. Fixed height; groups show only what applies to the selection. */
+#propbar{display:flex;align-items:center;gap:6px;height:40px;padding:0 6px;background:#22252d;border-bottom:1px solid #15171c;overflow:hidden;white-space:nowrap}
+#propbar .pg{display:flex;align-items:center;gap:6px;flex:none}
+#propbar .pg+.pg,#propbar .pg+.pbpop,#propbar .pbpop+.pg{border-left:1px solid #3a3f4b;padding-left:6px}
+#propbar label.pbf{display:flex;align-items:center;gap:4px;margin:0;color:#aab0bd;font-size:11px}
+#propbar input[type=text]{width:auto;padding:2px 4px}
+#propbar select{width:auto;padding:2px 4px}
+#propbar .pbtxt{height:28px;padding:0 10px}
+#propbar .pbpop{position:relative;display:flex}
+#propbar .pbpop>.dd{top:100%;min-width:210px}
+#propbar .pbpop .mtitle{width:28px}
+
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:100}
+.exbox{background:#262932;border:1px solid #3a3f4b;border-radius:8px;padding:14px 16px;width:300px;max-width:92vw;box-shadow:0 12px 36px rgba(0,0,0,.5)}
+.exbox h2{font-size:14px;margin:0 0 8px;color:#e6e8ee}
+.exbox label{display:block;margin:8px 0}
+.exbox .exbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.exbox .exbtns button{min-width:80px}
 
 body{display:flex;flex-direction:column}
 #topbar{flex:none}
@@ -39,17 +82,18 @@ body{display:flex;flex-direction:column}
 #tools button:hover{background:#353a46}
 #tools button.on{background:#2d6cdf;border-color:#4d8bff}
 
-#stage{position:absolute;left:62px;right:304px;top:18px;bottom:14px;overflow:hidden;background:#f4f4f4;cursor:default}
+#stage{position:absolute;left:calc(44px + var(--rul));right:304px;top:var(--rul);bottom:14px;overflow:hidden;background:#f4f4f4;cursor:default}
 #rulH,#rulV{position:absolute;z-index:3;pointer-events:none;background:#2a2d36;display:block}
-#rulH{left:62px;top:0;right:304px;height:18px}
-#rulV{left:44px;top:18px;bottom:14px;width:18px}
+#rulH{left:calc(44px + var(--rul));top:0;right:304px;height:var(--rul)}
+#rulV{left:44px;top:var(--rul);bottom:14px;width:var(--rul)}
+body.no-rulers #rulH,body.no-rulers #rulV{display:none}
 #stage[data-tool="pen"],#stage[data-tool="free"],#stage[data-tool="rect"],#stage[data-tool="ellipse"],#stage[data-tool="polygon"],#stage[data-tool="star"],#stage[data-tool="line"],#stage[data-tool="zoom"],#stage[data-tool="pick"]{cursor:crosshair}
 #stage[data-tool="text"]{cursor:text}
 #stage[data-tool="hand"]{cursor:grab}
 /* Scrollbars: bottom edge of the canvas and its right edge (between canvas and properties panel). */
 .sb{position:absolute;z-index:3;display:flex;background:#1a1d24;user-select:none;touch-action:none}
-.sbh{left:62px;right:304px;bottom:0;height:14px;flex-direction:row}
-.sbv{top:18px;right:290px;bottom:14px;width:14px;flex-direction:column}
+.sbh{left:calc(44px + var(--rul));right:304px;bottom:0;height:14px;flex-direction:row}
+.sbv{top:var(--rul);right:290px;bottom:14px;width:14px;flex-direction:column}
 .sb .sba{flex:none;width:14px;height:14px;padding:0;margin:0;border:0;border-radius:0;background:#262932;color:#aab0bd;display:flex;align-items:center;justify-content:center}
 .sb .sba:hover{background:#353a46}
 .sb .sba svg{display:block;pointer-events:none}
@@ -126,7 +170,21 @@ body{display:flex;flex-direction:column}
 
   #menuSheet{display:block;position:fixed;left:0;right:0;bottom:0;z-index:30;max-height:60vh;max-height:60dvh;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#262932;border-top:1px solid #15171c;border-radius:12px 12px 0 0;padding:8px 10px calc(10px + env(safe-area-inset-bottom));transform:translateY(105%);visibility:hidden;transition:transform .2s ease,visibility .2s}
   body[data-sheet=menu] #menuSheet{transform:none;visibility:visible}
-  #menuSheet .bar{padding:4px 0}
+  /* The same menus, as collapsible sections inside the Menu sheet. */
+  #stdbar,#propbar{display:none}
+  #menubar{display:block;height:auto;padding:0;border:0;background:transparent}
+  #menubar .menu{display:block;border-bottom:0}
+  #menubar .mtitle{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;height:auto;padding:8px 12px;font-size:14px;font-weight:600;background:#2b2f38;border:1px solid #3a3f4b;border-radius:6px;margin:3px 0}
+  #menubar .mtitle::after{content:'\25BE';color:#8f97a8}
+  #menubar .menu.open>.mtitle{background:#2b3a55;color:#fff}
+  #menubar .menu.open>.mtitle::after{content:'\25B4'}
+  #menubar .menu>.dd{display:none;position:static;min-width:0;background:transparent;border:0;box-shadow:none;border-radius:0;padding:0 0 6px 6px}
+  #menubar .menu.open>.dd{display:block}
+  #menubar .dd .mi{min-height:44px;font-size:14px;padding:8px 10px 8px 28px}
+  #menubar .sub>.dd{display:none;position:static;min-width:0;margin:0;background:transparent;border:0;box-shadow:none;padding:0 0 0 14px}
+  #menubar .sub.open>.dd{display:block}
+  #menubar .subt{min-height:44px}
+  #menuSheet .sheetx{margin-bottom:6px}
   .sheetx{display:block;width:100%;min-height:44px;margin:0 0 8px;font-size:14px}
 
   #side{position:fixed;top:auto;left:0;right:0;bottom:0;width:auto;z-index:30;max-height:60vh;max-height:60dvh;border-left:0;border-top:1px solid #15171c;border-radius:12px 12px 0 0;padding:8px 10px calc(10px + env(safe-area-inset-bottom));transform:translateY(105%);visibility:hidden;transition:transform .2s ease,visibility .2s}
@@ -164,58 +222,10 @@ body{display:flex;flex-direction:column}
   </div>
   <div id="menuSheet">
   <button class="sheetx" data-close>Tutup</button>
-  <div class="bar" id="bar1">
-    <span class="brand d-only">Evo Draw</span>
-    <button data-act="new" title="Baru (Cmd+N)">Baru</button>
-    <button data-act="open" title="Buka (Cmd+O)">Buka</button>
-    <button data-act="save" title="Simpan (Cmd+S)">Simpan</button>
-    <span class="sep"></span>
-    <button data-act="importSvg" title="Impor file SVG">Impor SVG</button>
-    <button data-act="importImg" title="Impor PNG/JPG sebagai raster">Impor gambar</button>
-    <label class="chk" title="Bagian gambar yang diekspor">Area ekspor <select id="exArea"><option value="page">Halaman</option><option value="sel">Seleksi</option><option value="all">Semua gambar</option></select></label>
-    <button data-act="exportSvg" title="Ekspor SVG">Ekspor SVG</button>
-    <button data-act="exportPng" title="Ekspor PNG sesuai skala dan area">Ekspor PNG</button>
-    <select id="pngScale" title="Skala PNG"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
-    <label class="chk"><input type="checkbox" id="pngTransparent"> Transparan</label>
-    <span class="sep"></span>
-    <button data-act="undo" class="d-only" title="Urungkan (Cmd+Z)">Urungkan</button>
-    <button data-act="redo" class="d-only" title="Ulangi (Cmd+Shift+Z)">Ulangi</button>
-    <button data-act="fit" title="Sesuaikan halaman (Cmd+0)">Muat halaman</button>
-    <button data-act="fitAll" title="Zoom ke semua objek">Muat semua</button>
-    <span class="zoomctl"><button data-act="zoomOut" title="Perkecil (Cmd+-)">−</button><button data-act="zoomIn" title="Perbesar (Cmd+=)">+</button></span>
+  <nav id="menubar" aria-label="Menu"><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">File</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="new"><span class="ml">New</span><span class="kb">Cmd+N</span></button><button class="mi" role="menuitem" data-act="open"><span class="ml">Open…</span><span class="kb">Cmd+O</span></button><button class="mi" role="menuitem" data-act="save"><span class="ml">Save</span><span class="kb">Cmd+S</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="importFile"><span class="ml">Import…</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="exportSvgDlg"><span class="ml">Export SVG…</span></button><button class="mi" role="menuitem" data-act="exportPngDlg"><span class="ml">Export PNG…</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Edit</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="undo" data-need="undo"><span class="ml">Undo</span><span class="kb">Cmd+Z</span></button><button class="mi" role="menuitem" data-act="redo" data-need="redo"><span class="ml">Redo</span><span class="kb">Cmd+Shift+Z</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="cut" data-need="sel"><span class="ml">Cut</span><span class="kb">Cmd+X</span></button><button class="mi" role="menuitem" data-act="copy" data-need="sel"><span class="ml">Copy</span><span class="kb">Cmd+C</span></button><button class="mi" role="menuitem" data-act="paste" data-need="paste"><span class="ml">Paste</span><span class="kb">Cmd+V</span></button><button class="mi" role="menuitem" data-act="duplicate" data-need="sel"><span class="ml">Duplicate</span><span class="kb">Cmd+D</span></button><button class="mi" role="menuitem" data-act="stepRepeat" data-need="sel"><span class="ml">Step and Repeat…</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="selectAll"><span class="ml">Select All</span><span class="kb">Cmd+A</span></button><button class="mi" role="menuitem" data-act="delete" data-need="sel"><span class="ml">Delete</span><span class="kb">Del</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">View</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="zoomIn"><span class="ml">Zoom In</span><span class="kb">Cmd+=</span></button><button class="mi" role="menuitem" data-act="zoomOut"><span class="ml">Zoom Out</span><span class="kb">Cmd+-</span></button><button class="mi" role="menuitem" data-act="fit"><span class="ml">Zoom to Page</span><span class="kb">Cmd+0</span></button><button class="mi" role="menuitem" data-act="fitAll"><span class="ml">Zoom to All</span></button><hr class="msep"><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="showRulers"><span class="ml">Rulers</span></button><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="showGrid"><span class="ml">Grid</span></button><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="snapGrid"><span class="ml">Snap to Grid</span></button><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="snapPage"><span class="ml">Snap to Page</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Layout</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="pageSetup"><span class="ml">Page Setup…</span></button><button class="mi" role="menuitem" data-act="addLayer"><span class="ml">Add Layer</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Object</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="group" data-need="sel2"><span class="ml">Group</span><span class="kb">Cmd+G</span></button><button class="mi" role="menuitem" data-act="ungroup" data-need="group"><span class="ml">Ungroup</span><span class="kb">Cmd+Shift+G</span></button><button class="mi" role="menuitem" data-act="combine" data-need="paths2"><span class="ml">Combine</span></button><hr class="msep"><div class="sub"><button class="mi subt" aria-haspopup="true" aria-expanded="false"><span class="ml">Order</span><span class="arr" aria-hidden="true">&#9656;</span></button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="front" data-need="sel"><span class="ml">To Front</span><span class="kb">Cmd+Shift+]</span></button><button class="mi" role="menuitem" data-act="forward" data-need="sel"><span class="ml">Forward One</span><span class="kb">Cmd+]</span></button><button class="mi" role="menuitem" data-act="backward" data-need="sel"><span class="ml">Back One</span><span class="kb">Cmd+[</span></button><button class="mi" role="menuitem" data-act="back" data-need="sel"><span class="ml">To Back</span><span class="kb">Cmd+Shift+[</span></button></div></div><div class="sub"><button class="mi subt" aria-haspopup="true" aria-expanded="false"><span class="ml">Shaping</span><span class="arr" aria-hidden="true">&#9656;</span></button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="weld" data-need="sel2"><span class="ml">Weld</span></button><button class="mi" role="menuitem" data-act="trim" data-need="sel2"><span class="ml">Trim</span></button><button class="mi" role="menuitem" data-act="intersect" data-need="sel2"><span class="ml">Intersect</span></button><button class="mi" role="menuitem" data-act="exclude" data-need="sel2"><span class="ml">Exclude</span></button></div></div><div class="sub"><button class="mi subt" aria-haspopup="true" aria-expanded="false"><span class="ml">Align and Distribute</span><span class="arr" aria-hidden="true">&#9656;</span></button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="alignL" data-need="sel2"><span class="ml">Align Left</span></button><button class="mi" role="menuitem" data-act="alignCH" data-need="sel2"><span class="ml">Center Horizontally</span></button><button class="mi" role="menuitem" data-act="alignR" data-need="sel2"><span class="ml">Align Right</span></button><button class="mi" role="menuitem" data-act="alignT" data-need="sel2"><span class="ml">Align Top</span></button><button class="mi" role="menuitem" data-act="alignCV" data-need="sel2"><span class="ml">Center Vertically</span></button><button class="mi" role="menuitem" data-act="alignB" data-need="sel2"><span class="ml">Align Bottom</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="distH" data-need="sel3"><span class="ml">Distribute Horizontally</span></button><button class="mi" role="menuitem" data-act="distV" data-need="sel3"><span class="ml">Distribute Vertically</span></button></div></div><hr class="msep"><button class="mi" role="menuitem" data-act="flipH" data-need="sel"><span class="ml">Mirror Horizontal</span></button><button class="mi" role="menuitem" data-act="flipV" data-need="sel"><span class="ml">Mirror Vertical</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="toCurves" data-need="sel"><span class="ml">Convert to Curves</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Bitmaps</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="toBitmapPanel" data-need="bitmapable"><span class="ml">Convert to Bitmap…</span></button><button class="mi" role="menuitem" data-act="tracePanel" data-need="raster"><span class="ml">Trace Bitmap…</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Text</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="textTool"><span class="ml">Text Tool</span><span class="kb">T</span></button><button class="mi" role="menuitem" data-act="editText" data-need="text1"><span class="ml">Edit Text</span></button><button class="mi" role="menuitem" data-act="toCurves" data-need="text"><span class="ml">Convert to Curves</span></button></div></div></nav>
   </div>
-  <div class="bar" id="bar2">
-    <button data-act="weld" title="Gabung (unite)">Gabung</button>
-    <button data-act="trim" title="Potong: objek teratas memotong yang lain, pemotong dihapus">Potong</button>
-    <button data-act="intersect" title="Irisan">Irisan</button>
-    <button data-act="exclude" title="Eksklusi">Eksklusi</button>
-    <button data-act="combine" title="Gabung jadi compound path">Kombinasi</button>
-    <span class="sep"></span>
-    <button data-act="group" title="Grup (Cmd+G)">Grup</button>
-    <button data-act="ungroup" title="Lepas grup (Cmd+Shift+G)">Lepas grup</button>
-    <span class="sep"></span>
-    <button data-act="front" title="Ke depan (Cmd+Shift+])">Depan</button>
-    <button data-act="forward" title="Maju (Cmd+])">Maju</button>
-    <button data-act="backward" title="Mundur (Cmd+[)">Mundur</button>
-    <button data-act="back" title="Ke belakang (Cmd+Shift+[)">Belakang</button>
-    <span class="sep"></span>
-    <button data-act="alignL" title="Rata kiri">Kiri</button>
-    <button data-act="alignCH" title="Rata tengah horizontal">Tengah H</button>
-    <button data-act="alignR" title="Rata kanan">Kanan</button>
-    <button data-act="alignT" title="Rata atas">Atas</button>
-    <button data-act="alignCV" title="Rata tengah vertikal">Tengah V</button>
-    <button data-act="alignB" title="Rata bawah">Bawah</button>
-    <button data-act="distH" title="Distribusi horizontal">Distribusi H</button>
-    <button data-act="distV" title="Distribusi vertikal">Distribusi V</button>
-    <span class="sep"></span>
-    <button data-act="flipH" title="Balik horizontal">Balik H</button>
-    <button data-act="flipV" title="Balik vertikal">Balik V</button>
-    <span class="sep"></span>
-    <button data-tog="showGrid" title="Tampilkan kisi">Kisi</button>
-    <button data-tog="snapGrid" title="Tempel ke kisi">Snap kisi</button>
-    <button data-tog="snapPage" title="Tempel ke tepi dan tengah halaman">Snap halaman</button>
-  </div>
-  </div>
+  <div id="stdbar" role="toolbar" aria-label="Standard"><button data-act="new" data-tip="New (Cmd+N) — Dokumen baru" aria-label="New"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M12 11v6M9 14h6"/></svg></button><button data-act="open" data-tip="Open (Cmd+O) — Buka file .evodraw" aria-label="Open"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button><button data-act="save" data-tip="Save (Cmd+S) — Simpan dokumen" aria-label="Save"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l3 3v13a1 1 0 01-1 1H5a1 1 0 01-1-1V4a1 1 0 011-1z"/><path d="M8 3v5h7V3"/><path d="M8 21v-7h8v7"/></svg></button><span class="sep"></span><button data-act="cut" data-tip="Cut (Cmd+X) — Potong seleksi ke papan klip" aria-label="Cut"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><path d="M8.5 8.5L19 19M8.5 15.5L19 5"/></svg></button><button data-act="copy" data-tip="Copy (Cmd+C) — Salin seleksi" aria-label="Copy"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="1"/><path d="M16 8V4H4v13h4"/></svg></button><button data-act="paste" data-tip="Paste (Cmd+V) — Tempel dari papan klip" aria-label="Paste"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="1"/><rect x="9" y="2.5" width="6" height="3" rx="1"/><path d="M9 12h6M9 16h6"/></svg></button><span class="sep"></span><button data-act="undo" data-tip="Undo (Cmd+Z) — Urungkan aksi terakhir" aria-label="Undo"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button><button data-act="redo" data-tip="Redo (Cmd+Shift+Z) — Ulangi aksi" aria-label="Redo"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></button><span class="sep"></span><button data-act="importFile" data-tip="Import — Impor file SVG atau gambar PNG/JPG" aria-label="Import"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11M7.5 9.5L12 14l4.5-4.5"/><path d="M4 14v5a2 2 0 002 2h12a2 2 0 002-2v-5"/></svg></button><button data-act="export" data-tip="Export — Ekspor SVG atau PNG" aria-label="Export"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 14v5a2 2 0 002 2h12a2 2 0 002-2v-5"/></svg></button><span class="sep"></span><select id="zoomSel" title="Zoom"><option value="cur" data-cur>100 %</option><option value="page">To Page</option><option value="all">To All</option><option value="25">25 %</option><option value="50">50 %</option><option value="100">100 %</option><option value="200">200 %</option><option value="400">400 %</option></select><span class="sep"></span><button data-tog="showRulers" aria-pressed="false" data-tip="Rulers — Tampilkan penggaris" aria-label="Rulers"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="10"/><path d="M7 7v4M11 7v6M15 7v4M19 7v4"/></svg></button><button data-tog="showGrid" aria-pressed="false" data-tip="Grid — Tampilkan kisi" aria-label="Grid"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16"/><path d="M4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/></svg></button><button data-tog="snapGrid" aria-pressed="false" data-tip="Snap to Grid — Tempel ke kisi" aria-label="Snap to Grid"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v8a7 7 0 0014 0V4"/><path d="M5 4h4v8a3 3 0 006 0V4h4"/></svg></button><button data-tog="snapPage" aria-pressed="false" data-tip="Snap to Page — Tempel ke tepi dan tengah halaman" aria-label="Snap to Page"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="2.2"/></svg></button></div>
+  <div id="propbar" role="toolbar" aria-label="Property bar" data-ctx="none"><div class="pg" data-show="none"><select id="pbPreset" title="Page size" style="width:auto"><option value="A4">A4</option><option value="A3">A3</option><option value="SQ">1080 × 1080 px</option><option value="HD">1920 × 1080 px</option><option value="custom">Custom</option></select><label class="pbf">W <input type="text" id="pbPgW" inputmode="decimal" style="width:64px"></label><label class="pbf">H <input type="text" id="pbPgH" inputmode="decimal" style="width:64px"></label><button class="pbi" id="pbPortrait" aria-pressed="false" data-tip="Portrait — Halaman tegak" aria-label="Portrait"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="1"/></svg></button><button class="pbi" id="pbLandscape" aria-pressed="false" data-tip="Landscape — Halaman mendatar" aria-label="Landscape"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="1"/></svg></button><select id="pbUnit" title="Units" style="width:auto"><option value="mm">mm</option><option value="cm">cm</option><option value="in">inci</option><option value="px">px</option></select><label class="pbf">Nudge <input type="text" id="pbNudge" inputmode="decimal" style="width:56px"></label><label class="pbf">Dup X <input type="text" id="pbDupX" inputmode="decimal" style="width:56px"></label><label class="pbf">Dup Y <input type="text" id="pbDupY" inputmode="decimal" style="width:56px"></label></div><div class="pg" data-show="sel"><label class="pbf">X <input type="text" id="pbX" inputmode="decimal" style="width:58px"></label><label class="pbf">Y <input type="text" id="pbY" inputmode="decimal" style="width:58px"></label><label class="pbf">W <input type="text" id="pbW" inputmode="decimal" style="width:58px"></label><label class="pbf">H <input type="text" id="pbH" inputmode="decimal" style="width:58px"></label></div><div class="pg" data-show="one"><button class="pbi tog" id="pbLock" data-tip="Lock ratio — Kunci rasio saat mengubah W/H" aria-label="Lock ratio" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></button><label class="pbf">W % <input type="text" id="pbScW" inputmode="decimal" style="width:46px"></label><label class="pbf">H % <input type="text" id="pbScH" inputmode="decimal" style="width:46px"></label></div><div class="pg" data-show="sel"><label class="pbf">Rot ° <input type="text" id="pbRot" inputmode="decimal" style="width:46px"></label><button class="pbi" data-act="flipH" data-need="sel" data-tip="Mirror Horizontal — Balik horizontal" aria-label="Mirror Horizontal"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 6L3 18h6z"/><path d="M15 6l6 12h-6z"/></svg></button><button class="pbi" data-act="flipV" data-need="sel" data-tip="Mirror Vertical — Balik vertikal" aria-label="Mirror Vertical"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18" stroke-dasharray="2 2"/><path d="M6 9h12L12 3z"/><path d="M6 15h12l-6 6z"/></svg></button></div><div class="pg" data-show="one"><label class="pbf">Outline <input type="text" id="pbStroke" inputmode="decimal" style="width:46px"></label></div><div class="pg" data-show="sel"><button class="pbi" data-act="front" data-need="sel" data-tip="To Front (Cmd+Shift+]) — Ke depan" aria-label="To Front"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="1"/><path d="M12 3v5M9 6l3-3 3 3"/></svg></button><button class="pbi" data-act="back" data-need="sel" data-tip="To Back (Cmd+Shift+[) — Ke belakang" aria-label="To Back"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="10" rx="1"/><path d="M12 21v-5M9 18l3 3 3-3"/></svg></button><button class="pbi" data-act="toCurves" data-need="sel" data-tip="Convert to Curves — Ubah ke kurva" aria-label="Convert to Curves"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18C9 6 15 18 20 6"/><rect x="2.5" y="16.5" width="3" height="3" fill="currentColor" stroke="none"/><rect x="18.5" y="4.5" width="3" height="3" fill="currentColor" stroke="none"/></svg></button></div><div class="pg" data-show="multi"><button class="pbi" data-act="group" data-need="sel2" data-tip="Group (Cmd+G) — Grup objek terpilih" aria-label="Group"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" stroke-dasharray="2 2"/><rect x="6.5" y="6.5" width="5" height="5" fill="currentColor"/><rect x="12.5" y="12.5" width="5" height="5"/></svg></button><button class="pbi" data-act="ungroup" data-need="group" data-tip="Ungroup (Cmd+Shift+G) — Lepas grup" aria-label="Ungroup"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="13" width="8" height="8"/><path d="M13 7h-2M11 13v-2" stroke-dasharray="1.5 1.5"/></svg></button><button class="pbi" data-act="combine" data-need="paths2" data-tip="Combine — Gabung jadi compound path" aria-label="Combine"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h18v18H3z M7 7v10h10V7z" fill="currentColor" fill-rule="evenodd" stroke="none"/></svg></button></div><div class="pg" data-show="multi"><button class="pbi" data-act="weld" data-need="sel2" data-tip="Weld — Gabung bentuk (unite)" aria-label="Weld"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h11v7h7v11h-11v-7h-7z" fill="currentColor" fill-opacity=".35" stroke="none"/><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/></svg></button><button class="pbi" data-act="trim" data-need="sel2" data-tip="Trim — Potong: objek teratas memotong yang lain" aria-label="Trim"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h11v7h-4v4h-7z" fill="currentColor" fill-opacity=".35" stroke="none"/><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/></svg></button><button class="pbi" data-act="intersect" data-need="sel2" data-tip="Intersect — Irisan" aria-label="Intersect"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 10h4v4h-4z" fill="currentColor" fill-opacity=".35" stroke="none"/><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/></svg></button><button class="pbi" data-act="exclude" data-need="sel2" data-tip="Exclude — Eksklusi" aria-label="Exclude"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h11v7h-4v4h-7z M14 10h7v11h-11v-4h4z" fill="currentColor" fill-opacity=".35" stroke="none"/><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/></svg></button></div><div class="pg" data-show="multi"><div class="menu pbpop" id="pbAlignMenu"><button class="mtitle pbi" data-need="sel2" data-tip="Align — Rata objek" aria-label="Align" aria-haspopup="true" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3v18"/><rect x="7" y="5" width="12" height="4"/><rect x="7" y="13" width="7" height="4"/></svg></button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="alignL" data-need="sel2"><span class="ml">Align Left</span></button><button class="mi" role="menuitem" data-act="alignCH" data-need="sel2"><span class="ml">Center Horizontally</span></button><button class="mi" role="menuitem" data-act="alignR" data-need="sel2"><span class="ml">Align Right</span></button><button class="mi" role="menuitem" data-act="alignT" data-need="sel2"><span class="ml">Align Top</span></button><button class="mi" role="menuitem" data-act="alignCV" data-need="sel2"><span class="ml">Center Vertically</span></button><button class="mi" role="menuitem" data-act="alignB" data-need="sel2"><span class="ml">Align Bottom</span></button></div></div><div class="menu pbpop" id="pbDistrMenu"><button class="mtitle pbi" data-need="sel3" data-tip="Distribute — Distribusi objek" aria-label="Distribute" aria-haspopup="true" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18M21 3v18"/><rect x="9" y="7" width="6" height="10"/></svg></button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="distH" data-need="sel3"><span class="ml">Distribute Horizontally</span></button><button class="mi" role="menuitem" data-act="distV" data-need="sel3"><span class="ml">Distribute Vertically</span></button></div></div></div><div class="pg" data-show="rect"><label class="pbf">Corner radius <input type="text" id="pbRadius" inputmode="decimal" style="width:46px"></label></div><div class="pg" data-show="sides"><label class="pbf">Sides <input type="text" id="pbSides" inputmode="decimal" style="width:40px"></label></div><div class="pg" data-show="text"><select id="pbFont" title="Font" style="width:116px"></select><label class="pbf">Size <input type="text" id="pbSize" inputmode="decimal" style="width:40px"></label><button class="pbi tog" id="pbBold" aria-pressed="false" data-tip="Bold (B) — Tebal" aria-label="Bold"><b>B</b></button><button class="pbi tog" id="pbItalic" aria-pressed="false" data-tip="Italic (I) — Miring" aria-label="Italic"><i>I</i></button><select id="pbAlign" title="Alignment" style="width:auto"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></div><div class="pg" data-show="raster"><button class="pbtxt" id="pbTrace" data-tip="Trace Bitmap — Lacak gambar raster ke vektor" aria-label="Trace Bitmap">Trace Bitmap</button></div></div>
 </header>
 
 <div id="body">
@@ -475,8 +485,19 @@ body{display:flex;flex-direction:column}
 </footer>
 
 <input type="file" id="fileOpen" accept=".evodraw,application/json" hidden>
-<input type="file" id="fileSvg" accept=".svg,image/svg+xml" hidden>
-<input type="file" id="fileImg" accept="image/png,image/jpeg" hidden>
+<input type="file" id="fileImport" accept=".svg,.png,.jpg,.jpeg,image/svg+xml,image/png,image/jpeg" hidden>
+<div id="exDlg" class="modal" hidden>
+  <div class="exbox" role="dialog" aria-modal="true" aria-labelledby="exTitle">
+    <h2 id="exTitle">Export</h2>
+    <label>Format <select id="exFmt"><option value="svg">SVG</option><option value="png">PNG</option></select></label>
+    <label>Area <select id="exArea"><option value="page">Page</option><option value="sel">Selection</option><option value="all">All</option></select></label>
+    <div id="exPng">
+      <label>Scale <select id="pngScale"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select></label>
+      <label class="chk"><input type="checkbox" id="pngTransparent"> Transparent</label>
+    </div>
+    <div class="exbtns"><button id="exCancel">Cancel</button><button id="exGo">Export</button></div>
+  </div>
+</div>
 <script>
 /*
 	imagetracer.js version 1.2.6
@@ -1779,6 +1800,7 @@ var S = {
   tool: 'select',
   selection: [],
   showGrid: false, snapGrid: false, snapPage: false, gridSize: 10,
+  showRulers: true, nudge: 1, dupX: 10, dupY: 10,
   defFill: null, defStroke: '#000000', defStrokeWidth: 1, defSides: 5, units: 'mm',
   textFill: '#000000', fontFamily: 'Arial', fontSize: 36,
   undo: [], redo: [], clip: [],
@@ -1877,7 +1899,7 @@ function restore(str) {
   S.pen = null; S.textEdit && cancelText(); S.node = { path: null, seg: -1 };
   setSelectionRaw([]);
   var keep = new paper.Layer();
-  paper.project.layers.forEach(function (l) { if (l !== keep) l.remove(); });
+  layers().forEach(function (l) { if (l !== keep) l.remove(); });
   paper.project.importJSON(s.j);
   keep.remove();
   S.pageW = s.w; S.pageH = s.h;
@@ -1926,13 +1948,24 @@ function afterChange() {
   refreshAll();
 }
 function refreshAll() {
+  applyRulerMode();
   updatePage();
   refreshLayers();
   refreshProps();
+  refreshPropBar();
+  refreshMenus();
   refreshTools();
   refreshIndicators();
   requestOverlay();
   scheduleSave();
+}
+// Rulers can be hidden; the canvas then takes their space, so the stage has to be resized.
+function applyRulerMode() {
+  var off = !S.showRulers;
+  if (document.body.classList.contains('no-rulers') !== off) {
+    document.body.classList.toggle('no-rulers', off);
+    resizeStage();
+  }
 }
 function scheduleSave() {
   clearTimeout(saveTimer);
@@ -1973,7 +2006,8 @@ function setTool(t) {
 function refreshTools() {
   $$('#tools button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tool') === S.tool); });
   $$('[data-tog]').forEach(function (b) {
-    b.setAttribute('aria-pressed', S[b.getAttribute('data-tog')] ? 'true' : 'false');
+    var on = S[b.getAttribute('data-tog')] ? 'true' : 'false';
+    b.setAttribute(b.getAttribute('role') === 'menuitemcheckbox' ? 'aria-checked' : 'aria-pressed', on);
   });
   var hint = $('#hint');
   if (!hint.dataset.sticky) hint.textContent = HINTS[S.tool] || '';
@@ -1989,6 +2023,12 @@ function updatePage() {
   pg.style.width = (br.x - tl.x) + 'px';
   pg.style.height = (br.y - tl.y) + 'px';
   $('#zoomLbl').textContent = Math.round(v.zoom * 100) + ' %';
+  var zs = $('#zoomSel');
+  if (zs) {
+    var cur = Math.round(v.zoom * 100);
+    zs.options[0].textContent = cur + ' %';
+    zs.value = [25, 50, 100, 200, 400].indexOf(cur) >= 0 ? String(cur) : 'cur';
+  }
   requestOverlay();
 }
 function clampZoom(z) { return Math.min(64, Math.max(0.05, z)); }
@@ -2936,7 +2976,7 @@ function duplicateSel() {
   mutate(function () {
     forSel(function (i) {
       var n = i.clone({ insert: true });
-      n.translate(P(10, 10));
+      n.translate(P(S.dupX, S.dupY));
       made.push(n);
     });
   });
@@ -3462,6 +3502,7 @@ function applyTransform(which, val) {
       sel.forEach(function (i) { i.scale(sx, sy, B.topLeft); });
     } else if (which === 'rot') {
       if (sel.length === 1) sel[0].rotate(v - sel[0].getRotation(), B.center);
+      else sel.forEach(function (i) { i.rotate(v, B.center); });
     }
   });
 }
@@ -3921,7 +3962,7 @@ var ACTIONS = {
     mutate(function () {
       paper.project.clear && 0;
       var keep = new paper.Layer();
-      paper.project.layers.forEach(function (l) { if (l !== keep) l.remove(); });
+      layers().forEach(function (l) { if (l !== keep) l.remove(); });
       keep.name = 'Layer 1';
       keep.activate();
       S.pageW = 794; S.pageH = 1123;
@@ -3931,16 +3972,33 @@ var ACTIONS = {
   },
   open: function () { $('#fileOpen').click(); },
   save: saveFile,
-  importSvg: function () { $('#fileSvg').click(); },
-  importImg: function () { $('#fileImg').click(); },
-  exportSvg: exportSvg,
-  exportPng: exportPng,
+  importFile: function () { $('#fileImport').click(); },
+  exportSvgDlg: function () { openExport('svg'); },
+  exportPngDlg: function () { openExport('png'); },
+  export: function () { openExport($('#exFmt').value); },
   undo: doUndo,
   redo: doRedo,
-  fit: fitPage,
-  fitAll: fitAll,
+  cut: cutSel,
+  copy: copySel,
+  paste: pasteClip,
+  duplicate: duplicateSel,
+  stepRepeat: function () { revealPanel('secRepeat', 'rpN'); },
+  selectAll: selectAll,
+  delete: deleteSel,
   zoomIn: function () { zoomCenter(1.25); },
   zoomOut: function () { zoomCenter(0.8); },
+  fit: fitPage,
+  fitAll: fitAll,
+  pageSetup: function () { setSelectionRaw([]); refreshAll(); revealPanel('secPage', 'pgPreset'); },
+  addLayer: addLayer,
+  textTool: function () { setTool('text'); },
+  editText: function () {
+    var t = S.selection.filter(function (i) { return inserted(i) && i._class === 'PointText'; })[0];
+    if (t) beginTextEdit(t, null);
+  },
+  toCurves: convertToCurves,
+  toBitmapPanel: function () { revealPanel('secBitmap', 'dpiSel'); },
+  tracePanel: function () { revealPanel('secBitmap', 'trPreset'); },
   weld: function () { booleanSel('weld'); },
   trim: function () { booleanSel('trim'); },
   intersect: function () { booleanSel('intersect'); },
@@ -3986,15 +4044,330 @@ function wireToolbar() {
     if (this.files && this.files[0]) openFile(this.files[0]);
     this.value = '';
   });
-  $('#fileSvg').addEventListener('change', function () {
+  // One picker for both kinds: SVG becomes vector objects, anything else a raster image.
+  $('#fileImport').addEventListener('change', function () {
     var f = this.files && this.files[0];
-    if (f) { var rd = new FileReader(); rd.onload = function () { importSvgText(String(rd.result)); }; rd.readAsText(f); }
+    if (f) {
+      if (/svg/i.test(f.type) || /\.svg$/i.test(f.name)) {
+        var rd = new FileReader();
+        rd.onload = function () { importSvgText(String(rd.result)); };
+        rd.readAsText(f);
+      } else importImage(f);
+    }
     this.value = '';
   });
-  $('#fileImg').addEventListener('change', function () {
-    if (this.files && this.files[0]) importImage(this.files[0]);
-    this.value = '';
+  $('#zoomSel').addEventListener('change', function () {
+    var v = this.value;
+    if (v === 'page') fitPage();
+    else if (v === 'all') fitAll();
+    else if (v !== 'cur') zoomCenter(+v / 100 / zoom());
+    refreshAll();
   });
+}
+
+/* ---------- menus, property bar, export dialog ---------- */
+var IS_MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
+// Shortcuts are written as Cmd+X in the markup: the command key on Mac, Ctrl elsewhere.
+function keyLabel(s) {
+  return IS_MAC ? s.replace(/Cmd\+/g, '⌘').replace(/Shift\+/g, '⇧').replace(/\+/g, '') : s.replace(/Cmd/g, 'Ctrl');
+}
+function labelShortcuts() {
+  $$('#topbar .kb').forEach(function (e) { e.textContent = keyLabel(e.textContent); });
+  $$('#topbar [data-tip]').forEach(function (e) { e.title = keyLabel(e.getAttribute('data-tip')); });
+}
+
+function anyMenuOpen() { return document.querySelector('#topbar .menu.open'); }
+function setExpanded(el, on) { if (el) el.setAttribute('aria-expanded', on ? 'true' : 'false'); }
+function closeMenus() {
+  $$('#topbar .menu.open').forEach(function (m) { m.classList.remove('open'); setExpanded(m.querySelector(':scope > .mtitle'), false); });
+  $$('#topbar .sub.open').forEach(function (s) { s.classList.remove('open'); setExpanded(s.querySelector(':scope > .subt'), false); });
+}
+function openMenu(m) {
+  closeMenus();
+  m.classList.add('open');
+  setExpanded(m.querySelector(':scope > .mtitle'), true);
+}
+function openSub(s) {
+  Array.prototype.forEach.call(s.parentNode.querySelectorAll(':scope > .sub.open'), function (o) {
+    o.classList.remove('open');
+    setExpanded(o.querySelector(':scope > .subt'), false);
+  });
+  s.classList.add('open');
+  setExpanded(s.querySelector(':scope > .subt'), true);
+}
+// Enabled items of one dropdown, in order (a submenu counts as its title button).
+function ddItems(dd) {
+  var out = [];
+  Array.prototype.forEach.call(dd.children, function (c) {
+    if (c.classList.contains('mi') && !c.disabled) out.push(c);
+    else if (c.classList.contains('sub')) {
+      var t = c.querySelector(':scope > .subt');
+      if (!t.disabled) out.push(t);
+    }
+  });
+  return out;
+}
+function wireMenus() {
+  $$('#topbar .menu > .mtitle').forEach(function (t) {
+    var m = t.parentNode;
+    t.addEventListener('click', function () {
+      var was = m.classList.contains('open');
+      closeMenus();
+      if (!was) openMenu(m);
+    });
+    // Once one menu of a bar is open, hovering its neighbour switches to it (desktop only).
+    t.addEventListener('mouseenter', function () {
+      var cur = anyMenuOpen();
+      if (!isPhone() && cur && cur !== m && cur.parentNode === m.parentNode) openMenu(m);
+    });
+  });
+  $$('#topbar .subt').forEach(function (t) {
+    var s = t.parentNode;
+    t.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (s.classList.contains('open')) { s.classList.remove('open'); setExpanded(t, false); }
+      else openSub(s);
+    });
+    t.addEventListener('mouseenter', function () {
+      if (!isPhone() && s.parentNode.closest('.menu.open')) openSub(s);
+    });
+  });
+  $$('#topbar .mi:not(.subt)').forEach(function (b) {
+    b.addEventListener('click', function () { closeMenus(); });
+  });
+  document.addEventListener('pointerdown', function (ev) {
+    if (isPhone() || !anyMenuOpen()) return;
+    if (!ev.target.closest || !ev.target.closest('#topbar .menu')) closeMenus();
+  });
+}
+// Keys while a menu is open: arrows move, Right/Left switch menus or submenus, Esc closes.
+function onMenuKeys(ev) {
+  var m = anyMenuOpen();
+  if (!m) return;
+  var k = ev.key, act = document.activeElement;
+  var stop = function () { ev.preventDefault(); ev.stopPropagation(); };
+  if (k === 'Tab') { closeMenus(); return; }
+  if (k === 'Escape') {
+    var title = m.querySelector(':scope > .mtitle');
+    closeMenus();
+    title.focus();
+    return stop();
+  }
+  var inner = act && act.closest ? act.closest('#topbar .dd') : null;
+  var dd = inner && m.contains(inner) ? inner : m.querySelector(':scope > .dd');
+  if (k === 'ArrowDown' || k === 'ArrowUp') {
+    var items = ddItems(dd), n = items.length;
+    if (n) {
+      var i = items.indexOf(act);
+      var j = k === 'ArrowDown' ? (i + 1) % n : (i < 0 ? n - 1 : (i - 1 + n) % n);
+      items[j].focus();
+    }
+    return stop();
+  }
+  if (k === 'ArrowRight' && act && act.classList && act.classList.contains('subt')) {
+    var sub = act.parentNode;
+    openSub(sub);
+    var first = ddItems(sub.querySelector(':scope > .dd'))[0];
+    if (first) first.focus();
+    return stop();
+  }
+  if (k === 'ArrowLeft' && dd.parentNode.classList.contains('sub')) {
+    var parent = dd.parentNode, pt = parent.querySelector(':scope > .subt');
+    parent.classList.remove('open');
+    setExpanded(pt, false);
+    pt.focus();
+    return stop();
+  }
+  if (k === 'ArrowRight' || k === 'ArrowLeft') {
+    var ms = Array.prototype.filter.call(m.parentNode.children, function (c) { return c.classList.contains('menu'); });
+    var next = ms[(ms.indexOf(m) + (k === 'ArrowRight' ? 1 : ms.length - 1)) % ms.length];
+    if (next !== m) {
+      openMenu(next);
+      next.querySelector(':scope > .mtitle').focus();
+    }
+    return stop();
+  }
+}
+
+function exportOpen() { var d = $('#exDlg'); return !!d && !d.hidden; }
+function openExport(fmt) {
+  closeMenus();
+  $('#exFmt').value = fmt === 'png' ? 'png' : 'svg';
+  syncExport();
+  $('#exDlg').hidden = false;
+  $('#exGo').focus();
+}
+function syncExport() {
+  var png = $('#exFmt').value === 'png';
+  $('#exPng').hidden = !png;
+  $('#exTitle').textContent = png ? 'Export PNG' : 'Export SVG';
+}
+function closeExport() { $('#exDlg').hidden = true; }
+function runExport() {
+  var png = $('#exFmt').value === 'png';
+  closeExport();
+  if (png) exportPng(); else exportSvg();
+  refreshAll();
+}
+function wireExport() {
+  $('#exFmt').addEventListener('change', syncExport);
+  $('#exCancel').addEventListener('click', closeExport);
+  $('#exGo').addEventListener('click', runExport);
+  $('#exDlg').addEventListener('click', function (ev) { if (ev.target === this) closeExport(); });
+}
+// Capture phase: an open menu or export dialog takes the keys, so canvas shortcuts do not fire under it.
+function onCaptureKeys(ev) {
+  if (exportOpen()) {
+    var tag = ev.target && ev.target.tagName;
+    if (ev.key === 'Escape') closeExport();
+    else if (ev.key === 'Enter' && tag !== 'SELECT' && tag !== 'BUTTON' && tag !== 'INPUT') runExport();
+    if (ev.key !== 'Tab' && !/^(SELECT|INPUT|TEXTAREA|BUTTON)$/.test(tag || '')) ev.stopPropagation();
+    return;
+  }
+  onMenuKeys(ev);
+}
+
+// Menu items that need a selection of some kind are greyed out when the selection does not allow them.
+var NEED = {
+  undo: function () { return S.undo.length > 0; },
+  redo: function () { return S.redo.length > 0; },
+  paste: function () { return S.clip.length > 0; },
+  sel: function (c) { return c.n >= 1; },
+  sel2: function (c) { return c.n >= 2; },
+  sel3: function (c) { return c.n >= 3; },
+  paths2: function (c) { return c.paths >= 2; },
+  group: function (c) { return c.groups >= 1; },
+  text: function (c) { return c.texts >= 1; },
+  text1: function (c) { return c.n === 1 && c.texts === 1; },
+  raster: function (c) { return c.rasters >= 1; },
+  bitmapable: function (c) { return c.n > c.rasters; }
+};
+function refreshMenus() {
+  var sel = S.selection.filter(inserted);
+  var c = {
+    n: sel.length,
+    paths: sel.filter(isPath).length,
+    groups: sel.filter(function (i) { return i._class === 'Group'; }).length,
+    texts: sel.filter(function (i) { return i._class === 'PointText'; }).length,
+    rasters: sel.filter(function (i) { return i._class === 'Raster'; }).length
+  };
+  $$('#topbar [data-need]').forEach(function (b) {
+    var f = NEED[b.getAttribute('data-need')];
+    b.disabled = f ? !f(c) : false;
+  });
+}
+
+// Shows a side-panel section (or the properties sheet on a phone) and focuses one of its fields.
+function revealPanel(sec, field) {
+  if (isPhone()) { setSheet('props'); return; }
+  var el = $('#' + sec), side = $('#side');
+  if (el && el.offsetParent) side.scrollTop = Math.max(0, el.offsetTop - 8);
+  var f = $('#' + field);
+  if (f && f.offsetParent) f.focus();
+}
+function setOrientation(landscape) {
+  if (S.pageW === S.pageH || (S.pageW > S.pageH) === landscape) return;
+  mutate(function () { var t = S.pageW; S.pageW = S.pageH; S.pageH = t; });
+  fitPage();
+}
+function convertToCurves() {
+  var sel = S.selection.filter(inserted);
+  if (sel.some(function (i) { return i._class === 'PointText'; })) return textToCurves();
+  var shapes = sel.filter(function (i) { return i.data && i.data.kind; });
+  if (!shapes.length) return setHint('Objek ini sudah berupa kurva');
+  mutate(function () { shapes.forEach(function (i) { delete i.data.kind; delete i.data.radius; delete i.data.sides; }); });
+}
+function setPressed(id, on) { var el = $('#' + id); if (el) el.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+
+// Property bar: sections for nothing / one / several objects. Fields hand their values to the
+// right-hand panel's own inputs and handlers, so both stay in step and share the same undo.
+function refreshPropBar() {
+  var pb = $('#propbar');
+  if (!pb) return;
+  var sel = S.selection.filter(inserted);
+  var one = sel.length === 1 ? sel[0] : null;
+  var texts = sel.filter(function (i) { return i._class === 'PointText'; });
+  var rasters = sel.filter(function (i) { return i._class === 'Raster'; });
+  var kind = one && one.data ? one.data.kind : null;
+  var sides = kind === 'polygon' || kind === 'star';
+  var flags = {
+    none: sel.length === 0, sel: sel.length > 0, one: !!one, multi: sel.length > 1,
+    rect: kind === 'rect', sides: sides, text: texts.length > 0, raster: rasters.length > 0
+  };
+  pb.setAttribute('data-ctx', sel.length === 0 ? 'none' : sel.length === 1 ? 'one' : 'multi');
+  $$('#propbar [data-show]').forEach(function (g) { g.hidden = !flags[g.getAttribute('data-show')]; });
+  setVal('pbPreset', presetName());
+  setVal('pbPgW', fmt(round(toU(S.pageW))));
+  setVal('pbPgH', fmt(round(toU(S.pageH))));
+  setVal('pbUnit', S.units);
+  setVal('pbNudge', fmt(round(toU(S.nudge))));
+  setVal('pbDupX', fmt(round(toU(S.dupX))));
+  setVal('pbDupY', fmt(round(toU(S.dupY))));
+  setPressed('pbPortrait', S.pageH >= S.pageW);
+  setPressed('pbLandscape', S.pageW > S.pageH);
+  if (sel.length) {
+    var B = selBounds(sel);
+    setVal('pbX', fmt(round(toU(B.left))));
+    setVal('pbY', fmt(round(toU(B.top))));
+    setVal('pbW', fmt(round(toU(B.width))));
+    setVal('pbH', fmt(round(toU(B.height))));
+    setVal('pbRot', one ? fmt(round(one.getRotation())) : '');
+    setPressed('pbLock', $('#pLock').checked);
+    if (one) {
+      setVal('pbStroke', fmt(round(one.strokeWidth || 0)));
+      if (kind === 'rect') setVal('pbRadius', fmt(round(toU(one.data.radius || 0))));
+      if (sides) setVal('pbSides', one.data.sides || 5);
+    }
+  }
+  if (texts.length) {
+    var t = texts[0];
+    setVal('pbFont', t.fontFamily);
+    setVal('pbSize', fmt(round(t.fontSize)));
+    setVal('pbAlign', t.justification || 'left');
+    setPressed('pbBold', t.fontWeight === 'bold');
+    setPressed('pbItalic', t.fontStyle === 'italic');
+  }
+}
+function wirePropBar() {
+  // Each field forwards its value to the panel input it mirrors, then fires that input's change.
+  var fwd = function (bar, side) {
+    $('#' + bar).addEventListener('change', function () {
+      var el = $('#' + side);
+      el.value = this.value;
+      el.dispatchEvent(new Event('change'));
+      refreshAll();
+    });
+  };
+  fwd('pbPreset', 'pgPreset'); fwd('pbPgW', 'pgW'); fwd('pbPgH', 'pgH'); fwd('pbUnit', 'unitSel');
+  fwd('pbX', 'pX'); fwd('pbY', 'pY'); fwd('pbW', 'pW'); fwd('pbH', 'pH'); fwd('pbRot', 'pRot');
+  fwd('pbStroke', 'pStrokeW'); fwd('pbRadius', 'pRadius'); fwd('pbSides', 'pSides');
+  fwd('pbFont', 'pFont'); fwd('pbSize', 'pFontSize'); fwd('pbAlign', 'pAlign');
+  var nudgeOrOffset = function (id, apply) {
+    $('#' + id).addEventListener('change', function () { var n = parseNum(this.value); if (n !== null) apply(n); refreshAll(); });
+  };
+  nudgeOrOffset('pbNudge', function (n) { if (n > 0) S.nudge = fromU(n); });
+  nudgeOrOffset('pbDupX', function (n) { S.dupX = fromU(n); });
+  nudgeOrOffset('pbDupY', function (n) { S.dupY = fromU(n); });
+  $('#pbPortrait').addEventListener('click', function () { setOrientation(false); refreshAll(); });
+  $('#pbLandscape').addEventListener('click', function () { setOrientation(true); refreshAll(); });
+  $('#pbLock').addEventListener('click', function () { var lk = $('#pLock'); lk.checked = !lk.checked; refreshAll(); });
+  var scale = function () {
+    $('#scW').value = $('#pbScW').value;
+    $('#scH').value = $('#pbScH').value;
+    $('#btnScale').click();
+  };
+  $('#pbScW').addEventListener('change', scale);
+  $('#pbScH').addEventListener('change', scale);
+  $('#pbTrace').addEventListener('click', function () { $('#trGo').click(); });
+  $('#pbBold').addEventListener('click', function () { $('#tBold').click(); });
+  $('#pbItalic').addEventListener('click', function () { $('#tItalic').click(); });
+  // Enter applies a field and leaves it, so Ctrl+Z and the arrow keys then act on the document.
+  $('#propbar').addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') ev.target.blur();
+  });
+  $('#pbFont').innerHTML = $('#pFont').innerHTML;
+  $('#pbScW').value = '100';
+  $('#pbScH').value = '100';
 }
 
 function buildPalette() {
@@ -4110,7 +4483,7 @@ function wireKeys() {
     }
     if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown') {
       ev.preventDefault();
-      var d = ev.shiftKey ? 10 : 1;
+      var d = (ev.shiftKey ? 10 : 1) * S.nudge;
       nudge(k === 'ArrowLeft' ? -d : k === 'ArrowRight' ? d : 0, k === 'ArrowUp' ? -d : k === 'ArrowDown' ? d : 0);
       return;
     }
@@ -4399,8 +4772,13 @@ function init() {
   fitPage();
   lastLandscape = window.innerWidth > window.innerHeight;
   buildPalette();
+  labelShortcuts();
   wireToolbar();
+  wireMenus();
+  wireExport();
   wireProps();
+  wirePropBar();
+  document.addEventListener('keydown', onCaptureKeys, true);
   wireLayerOrderKeys();
   wireStage();
   wireScrollbars();
