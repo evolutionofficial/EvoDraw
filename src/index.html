@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evo Draw</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="topbar">
+  <div class="bar" id="bar1">
+    <span class="brand">Evo Draw</span>
+    <button data-act="new" title="Baru (Cmd+N)">Baru</button>
+    <button data-act="open" title="Buka (Cmd+O)">Buka</button>
+    <button data-act="save" title="Simpan (Cmd+S)">Simpan</button>
+    <span class="sep"></span>
+    <button data-act="importSvg" title="Impor file SVG">Impor SVG</button>
+    <button data-act="importImg" title="Impor PNG/JPG sebagai raster">Impor gambar</button>
+    <button data-act="exportSvg" title="Ekspor SVG (dipotong ke halaman)">Ekspor SVG</button>
+    <button data-act="exportPng" title="Ekspor PNG sesuai skala">Ekspor PNG</button>
+    <select id="pngScale" title="Skala PNG"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
+    <label class="chk"><input type="checkbox" id="pngTransparent"> Transparan</label>
+    <span class="sep"></span>
+    <button data-act="undo" title="Urungkan (Cmd+Z)">Urungkan</button>
+    <button data-act="redo" title="Ulangi (Cmd+Shift+Z)">Ulangi</button>
+    <button data-act="fit" title="Sesuaikan halaman (Cmd+0)">Muat halaman</button>
+    <span class="zoomctl"><button data-act="zoomOut" title="Perkecil (Cmd+-)">−</button><button data-act="zoomIn" title="Perbesar (Cmd+=)">+</button></span>
+  </div>
+  <div class="bar" id="bar2">
+    <button data-act="weld" title="Gabung (unite)">Gabung</button>
+    <button data-act="trim" title="Potong: objek teratas memotong yang lain, pemotong dihapus">Potong</button>
+    <button data-act="intersect" title="Irisan">Irisan</button>
+    <button data-act="exclude" title="Eksklusi">Eksklusi</button>
+    <button data-act="combine" title="Gabung jadi compound path">Kombinasi</button>
+    <span class="sep"></span>
+    <button data-act="group" title="Grup (Cmd+G)">Grup</button>
+    <button data-act="ungroup" title="Lepas grup (Cmd+Shift+G)">Lepas grup</button>
+    <span class="sep"></span>
+    <button data-act="front" title="Ke depan (Cmd+Shift+])">Depan</button>
+    <button data-act="forward" title="Maju (Cmd+])">Maju</button>
+    <button data-act="backward" title="Mundur (Cmd+[)">Mundur</button>
+    <button data-act="back" title="Ke belakang (Cmd+Shift+[)">Belakang</button>
+    <span class="sep"></span>
+    <button data-act="alignL" title="Rata kiri">Kiri</button>
+    <button data-act="alignCH" title="Rata tengah horizontal">Tengah H</button>
+    <button data-act="alignR" title="Rata kanan">Kanan</button>
+    <button data-act="alignT" title="Rata atas">Atas</button>
+    <button data-act="alignCV" title="Rata tengah vertikal">Tengah V</button>
+    <button data-act="alignB" title="Rata bawah">Bawah</button>
+    <button data-act="distH" title="Distribusi horizontal">Distribusi H</button>
+    <button data-act="distV" title="Distribusi vertikal">Distribusi V</button>
+    <span class="sep"></span>
+    <button data-act="flipH" title="Balik horizontal">Balik H</button>
+    <button data-act="flipV" title="Balik vertikal">Balik V</button>
+    <span class="sep"></span>
+    <button data-tog="showGrid" title="Tampilkan kisi">Kisi</button>
+    <button data-tog="snapGrid" title="Tempel ke kisi">Snap kisi</button>
+    <button data-tog="snapPage" title="Tempel ke tepi dan tengah halaman">Snap halaman</button>
+  </div>
+</header>
+
+<div id="body">
+  <nav id="tools">
+    <button data-tool="select" title="Pilih (V)">Pilih<kbd>V</kbd></button>
+    <button data-tool="node" title="Node (A)">Node<kbd>A</kbd></button>
+    <button data-tool="pen" title="Pena bezier (B)">Pena<kbd>B</kbd></button>
+    <button data-tool="free" title="Freehand (P)">Bebas<kbd>P</kbd></button>
+    <button data-tool="rect" title="Persegi (R)">Persegi<kbd>R</kbd></button>
+    <button data-tool="ellipse" title="Elips (E)">Elips<kbd>E</kbd></button>
+    <button data-tool="polygon" title="Poligon (G)">Poligon<kbd>G</kbd></button>
+    <button data-tool="star" title="Bintang (S)">Bintang<kbd>S</kbd></button>
+    <button data-tool="line" title="Garis (L)">Garis<kbd>L</kbd></button>
+    <button data-tool="text" title="Teks (T)">Teks<kbd>T</kbd></button>
+    <button data-tool="pick" title="Pipet warna (I)">Pipet<kbd>I</kbd></button>
+    <button data-tool="hand" title="Geser (H, atau tahan Spasi)">Geser<kbd>H</kbd></button>
+    <button data-tool="zoom" title="Zoom (Z)">Zoom<kbd>Z</kbd></button>
+  </nav>
+
+  <main id="stage" data-tool="select">
+    <div id="page"></div>
+    <canvas id="main"></canvas>
+    <canvas id="ov"></canvas>
+    <textarea id="textEdit" hidden spellcheck="false"></textarea>
+  </main>
+
+  <aside id="side">
+    <section id="secPage">
+      <h3>Halaman</h3>
+      <label>Ukuran
+        <select id="pgPreset">
+          <option value="A4">A4 (210 x 297 mm)</option>
+          <option value="A3">A3 (297 x 420 mm)</option>
+          <option value="SQ">1080 x 1080 px</option>
+          <option value="HD">1920 x 1080 px</option>
+          <option value="custom">Kustom</option>
+        </select>
+      </label>
+      <div class="row2">
+        <label>W <input type="text" id="pgW" inputmode="decimal"></label>
+        <label>H <input type="text" id="pgH" inputmode="decimal"></label>
+      </div>
+      <p class="muted">Pilih objek untuk mengedit properti.</p>
+    </section>
+
+    <section id="secCreate">
+      <h3>Buat objek presisi</h3>
+      <label>Bentuk
+        <select id="cKind">
+          <option value="rect">Persegi</option><option value="rrect">Persegi sudut bulat</option>
+          <option value="ellipse">Elips / lingkaran</option><option value="polygon">Poligon</option>
+          <option value="line">Garis</option>
+        </select>
+      </label>
+      <div class="row2">
+        <label>W <input type="text" id="cW" inputmode="decimal" value="50"></label>
+        <label>H <input type="text" id="cH" inputmode="decimal" value="50"></label>
+      </div>
+      <div class="row2">
+        <label>Sudut bulat <input type="text" id="cR" inputmode="decimal" value="5"></label>
+        <label>Sisi <input type="number" id="cSides" min="3" max="100" value="6"></label>
+      </div>
+      <button id="cMake">Buat di tengah halaman</button>
+    </section>
+
+    <section id="secTransform">
+      <h3>Transformasi</h3>
+      <label>Satuan
+        <select id="unitSel"><option value="mm">mm</option><option value="cm">cm</option><option value="in">inci</option><option value="px">px</option></select>
+      </label>
+      <div class="row2">
+        <label>X <input type="text" id="pX" inputmode="decimal"></label>
+        <label>Y <input type="text" id="pY" inputmode="decimal"></label>
+      </div>
+      <div class="row2">
+        <label>W <input type="text" id="pW" inputmode="decimal"></label>
+        <label>H <input type="text" id="pH" inputmode="decimal"></label>
+      </div>
+      <label class="chk"><input type="checkbox" id="pLock"> Kunci rasio</label>
+      <div class="row2">
+        <label>Skala W % <input type="text" id="scW" inputmode="decimal" value="100"></label>
+        <label>Skala H % <input type="text" id="scH" inputmode="decimal" value="100"></label>
+      </div>
+      <button id="btnScale">Terapkan skala</button>
+      <div class="row2">
+        <label>Putar° <input type="text" id="pRot" inputmode="decimal"></label>
+        <label>Sudut putar° <input type="text" id="rotBy" inputmode="decimal" value="15"></label>
+      </div>
+      <div class="row2">
+        <label>Salinan <input type="number" id="rotCopies" min="0" max="500" value="0"></label>
+        <button id="btnRotate" style="align-self:end">Putar</button>
+      </div>
+      <div class="row2">
+        <button id="btnMirH">Cermin H</button>
+        <button id="btnMirV">Cermin V</button>
+      </div>
+      <div class="row2">
+        <label>Miring X° <input type="text" id="skX" inputmode="decimal" value="0"></label>
+        <label>Miring Y° <input type="text" id="skY" inputmode="decimal" value="0"></label>
+      </div>
+      <button id="btnSkew">Terapkan miring</button>
+      <label class="chk"><input type="checkbox" id="applyDup"> Terapkan ke duplikat (salin dulu)</label>
+    </section>
+
+    <section id="secFill">
+      <h3>Isi</h3>
+      <div id="boxFill"></div>
+    </section>
+
+    <section id="secStroke">
+      <h3>Garis tepi</h3>
+      <div id="boxStroke"></div>
+      <div class="row2">
+        <label>Tebal <input type="text" id="pStrokeW" inputmode="decimal"></label>
+        <label>Opasitas % <input type="text" id="pOpacity" inputmode="decimal"></label>
+      </div>
+      <div class="row2">
+        <label>Ujung
+          <select id="pCap"><option value="butt">Datar</option><option value="round">Bulat</option><option value="square">Persegi</option></select>
+        </label>
+        <label>Sambungan
+          <select id="pJoin"><option value="miter">Miring</option><option value="round">Bulat</option><option value="bevel">Potong</option></select>
+        </label>
+      </div>
+      <label>Garis putus-putus
+        <select id="pDash">
+          <option value="">Solid</option>
+          <option value="6,4">Putus-putus</option>
+          <option value="2,3">Titik-titik</option>
+          <option value="8,4,2,4">Strip-titik</option>
+        </select>
+      </label>
+    </section>
+
+    <section id="secText">
+      <h3>Teks</h3>
+      <label>Font
+        <select id="pFont">
+          <option>Helvetica Neue</option><option>Helvetica</option><option>Arial</option><option>Avenir Next</option>
+          <option>Futura</option><option>Gill Sans</option><option>Optima</option><option>Palatino</option>
+          <option>Baskerville</option><option>Didot</option><option>Georgia</option><option>Times New Roman</option>
+          <option>Courier New</option><option>Menlo</option><option>Verdana</option><option>Trebuchet MS</option>
+          <option>Impact</option><option>Chalkboard SE</option><option>sans-serif</option><option>serif</option>
+        </select>
+      </label>
+      <div class="row2">
+        <label>Ukuran <input type="text" id="pFontSize" inputmode="decimal"></label>
+        <label>Rata
+          <select id="pAlign"><option value="left">Kiri</option><option value="center">Tengah</option><option value="right">Kanan</option></select>
+        </label>
+      </div>
+      <div class="row2">
+        <button id="tBold">Tebal (B)</button>
+        <button id="tItalic">Miring (I)</button>
+      </div>
+      <div class="row2">
+        <button id="tToCurves">Teks ke kurva (perkiraan)</button>
+        <span></span>
+      </div>
+      <p class="muted">Teks multi-baris: Enter untuk baris baru. Klik ganda teks untuk edit.</p>
+    </section>
+
+    <section id="secShape">
+      <h3>Bentuk</h3>
+      <label id="lblRadius">Radius sudut <input type="text" id="pRadius" inputmode="decimal"></label>
+      <label id="lblSides">Sisi / titik <input type="number" id="pSides" min="3" max="100" step="1"></label>
+      <div id="sidesBtns" class="sidesbtns"></div>
+    </section>
+
+    <section id="secRepeat">
+      <h3>Duplikat berulang</h3>
+      <div class="row2">
+        <label>Jumlah <input type="number" id="rpN" min="1" max="200" value="3"></label>
+        <label>dX <input type="text" id="rpDx" inputmode="decimal" value="10"></label>
+      </div>
+      <div class="row2">
+        <label>dY <input type="text" id="rpDy" inputmode="decimal" value="10"></label>
+        <button id="rpGo" style="align-self:end">Jalankan</button>
+      </div>
+      <p class="muted">dX/dY dalam satuan aktif. Setiap salinan bergeser kumulatif.</p>
+    </section>
+
+    <section id="secBitmap">
+      <h3>Bitmap</h3>
+      <label>Trace (hanya raster)
+        <select id="trPreset"><option value="logo">Logo hitam putih</option><option value="color">Warna</option></select>
+      </label>
+      <div class="row2">
+        <label>Jumlah warna <input type="number" id="trColors" min="2" max="64" value="16"></label>
+        <label>Kehalusan <input type="number" id="trSmooth" min="0" max="10" step="1" value="2"></label>
+      </div>
+      <label class="chk"><input type="checkbox" id="trIgnoreWhite" checked> Abaikan putih</label>
+      <button id="trGo">Trace bitmap</button>
+      <label style="margin-top:10px">Vektor ke bitmap</label>
+      <div class="row2">
+        <select id="dpiSel"><option value="150">150 DPI</option><option value="300" selected>300 DPI</option><option value="600">600 DPI</option></select>
+        <label class="chk"><input type="checkbox" id="bmTrans"> Transparan</label>
+      </div>
+      <button id="bmGo">Ke bitmap</button>
+    </section>
+
+    <section id="secNode">
+      <h3>Node</h3>
+      <div class="row2">
+        <button id="nSmooth">Halus</button>
+        <button id="nCorner">Sudut</button>
+      </div>
+      <div class="row2">
+        <button id="nClose">Tutup / buka</button>
+        <button id="nDel">Hapus node</button>
+      </div>
+      <p class="muted">Klik titik untuk memilih. Seret titik atau pegangan. Klik ganda pada garis untuk menambah node.</p>
+    </section>
+
+    <section id="secLayers">
+      <h3>Layer</h3>
+      <div class="row2">
+        <button id="lAdd">Tambah</button>
+        <button id="lDel">Hapus</button>
+      </div>
+      <div class="row2">
+        <button id="lUp">Naik</button>
+        <button id="lDown">Turun</button>
+      </div>
+      <div id="layers"></div>
+    </section>
+  </aside>
+</div>
+
+<footer id="bottom">
+  <div id="palette"></div>
+  <div id="status">
+    <span id="hint"></span>
+    <span id="cursor">X: 0 Y: 0</span>
+    <span id="zoomLbl">100 %</span>
+  </div>
+</footer>
+
+<input type="file" id="fileOpen" accept=".evodraw,application/json" hidden>
+<input type="file" id="fileSvg" accept=".svg,image/svg+xml" hidden>
+<input type="file" id="fileImg" accept="image/png,image/jpeg" hidden>
+<script src="app.js"></script>
+</body>
+</html>

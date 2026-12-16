@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Acceptance tests for Evo Draw (headless Chromium via Playwright, file:// URL).
+
+Fails on any console error or page error. Writes shot.png in the project root.
+"""
+import os
+import sys
+import tempfile
+
+from playwright.sync_api import sync_playwright
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+HTML = 'file://' + os.path.join(ROOT, 'dist', 'EvoDraw.html')
+SHOT = os.path.join(ROOT, 'shot.png')
+MM = 96 / 25.4
+
+results = []
+
+
+def check(name, cond, detail=''):
+    results.append((name, bool(cond), detail))
+    print(('PASS' if cond else 'FAIL') + ': ' + name + (' ' + str(detail) if detail else ''))
+
+
+def drag(pg, x1, y1, x2, y2):
+    pg.mouse.move(x1, y1)
+    pg.mouse.down()
+    pg.mouse.move(x2, y2, steps=10)
+    pg.mouse.up()
+
+
+def click(pg, x, y):
+    pg.mouse.move(x, y)
+    pg.mouse.down()
+    pg.mouse.up()
+
+
+def paths(pg):
+    return pg.evaluate("paper.project.getItems({class: paper.Path}).filter(function(i){return !i.isInsideCompound?true:true}).length")
+
+
+def item_count(pg):
+    return pg.evaluate("paper.project.layers.reduce(function(n,l){return n+l.children.length},0)")
+
+
+def pick_page_point(pg, x_mm, y_mm):
+    """Screen coordinates of a point on the page, given in mm from the top-left corner."""
+    return pg.evaluate("""([x,y]) => {
+        const p = paper.view.projectToView(new paper.Point(x*96/25.4, y*96/25.4));
+        const r = document.getElementById('main').getBoundingClientRect();
+        return [r.left + p.x, r.top + p.y];
+    }""", [x_mm, y_mm])
+
+
+def run():
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, accept_downloads=True)
+        pg = ctx.new_page()
+        errors = []
+        pg.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
+        pg.on('console', lambda m: errors.append('console: ' + m.text) if m.type == 'error' else None)
+        pg.goto(HTML)
+        pg.wait_for_timeout(500)
+        # Start from an empty document so counts are predictable.
+        pg.evaluate("localStorage.clear()")
+        pg.reload()
+        pg.wait_for_timeout(500)
+
+        # 1. Rectangle and ellipse drawn with the mouse, then welded and undone.
+        pg.click('#tools [data-tool=rect]')
+        x1, y1 = pick_page_point(pg, 20, 20)
+        x2, y2 = pick_page_point(pg, 70, 50)
+        drag(pg, x1, y1, x2, y2)
+        pg.click('#tools [data-tool=ellipse]')
+        x1, y1 = pick_page_point(pg, 50, 30)
+        x2, y2 = pick_page_point(pg, 95, 70)
+        drag(pg, x1, y1, x2, y2)
+        check('rect and ellipse created', item_count(pg) == 2, item_count(pg))
+
+        pg.click('#tools [data-tool=select]')
+        a = pick_page_point(pg, 5, 5)
+        b = pick_page_point(pg, 110, 90)
+        drag(pg, a[0], a[1], b[0], b[1])
+        check('marquee selects both', len(pg.evaluate("evoDraw.sel()")) == 2)
+        pg.click('button[data-act=weld]')
+        check('weld leaves one path', item_count(pg) == 1, item_count(pg))
+        pg.keyboard.press('Control+z')
+        check('undo restores two shapes', item_count(pg) == 2, item_count(pg))
+
+        # 2. Pen path: three clicks then Enter.
+        pg.click('#tools [data-tool=pen]')
+        pts = [pick_page_point(pg, 20, 120), pick_page_point(pg, 60, 150), pick_page_point(pg, 100, 120)]
+        for x, y in pts:
+            click(pg, x, y)
+        pg.keyboard.press('Enter')
+        pen_ok = pg.evaluate("""() => paper.project.getItems({data: {kind: 'pen'}}).length""")
+        check('pen path created', pen_ok == 1, pen_ok)
+
+        # 3. Text: place, type, commit with Ctrl+Enter.
+        pg.click('#tools [data-tool=text]')
+        tx, ty = pick_page_point(pg, 20, 200)
+        click(pg, tx, ty)
+        pg.wait_for_timeout(100)
+        pg.keyboard.type('Halo Evo')
+        pg.keyboard.press('Control+Enter')
+        pg.wait_for_timeout(100)
+        text_content = pg.evaluate("paper.project.getItems({class: paper.PointText}).map(function(t){return t.content})")
+        check('text created', 'Halo Evo' in text_content, text_content)
+
+        # 4. Export SVG and check the overlay / page background are absent.
+        with pg.expect_download() as dl:
+            pg.click('button[data-act=exportSvg]')
+        svg_path = os.path.join(tempfile.mkdtemp(prefix='evo_'), 'out.svg')
+        dl.value.save_as(svg_path)
+        with open(svg_path, encoding='utf-8') as f:
+            svg = f.read()
+        check('svg export root has page viewBox', 'viewBox="0 0 794 1123"' in svg)
+        check('svg export has no selection overlay colour', '#2d8cff' not in svg.lower())
+        check('svg export has no page background rect', '<rect' not in svg or 'width="794"' not in svg)
+        check('svg export contains shapes', svg.count('<path') >= 3, svg.count('<path'))
+        check('svg export contains text', 'Halo Evo' in svg)
+
+        # 5. Precise N-gon and mm sizing.
+        pg.evaluate("evoDraw.select([])")
+        pg.select_option('#cKind', 'polygon')
+        pg.fill('#cW', '40')
+        pg.fill('#cH', '40')
+        pg.fill('#cSides', '7')
+        pg.click('#cMake')
+        ngon = pg.evaluate("""() => { const i = evoDraw.sel()[0]; return i ? {sides: i.segments.length, w: i.bounds.width, kind: i.data.kind} : null; }""")
+        check('7-gon has 7 sides', ngon and ngon['sides'] == 7 and ngon['kind'] == 'polygon', ngon)
+        check('40 mm polygon bounding height is 40 mm', ngon and abs(pg.evaluate("evoDraw.sel()[0].bounds.height") - 40 * MM) < 0.6)
+
+        pg.select_option('#cKind', 'rect')
+        pg.fill('#cW', '50')
+        pg.fill('#cH', '20')
+        pg.click('#cMake')
+        rw = pg.evaluate("evoDraw.sel()[0].bounds.width")
+        check('50 mm rect is 188.98 px wide', abs(rw - 50 * MM) < 0.5, rw)
+
+        # Comma decimals in the W field: 12,5 mm.
+        pg.click('#tools [data-tool=select]')
+        pg.fill('#pW', '12,5')
+        pg.press('#pW', 'Enter')
+        pg.wait_for_timeout(100)
+        rw2 = pg.evaluate("evoDraw.sel()[0].bounds.width")
+        check('comma decimal "12,5" mm sets width', abs(rw2 - 12.5 * MM) < 0.5, rw2)
+
+        # Quick sides buttons change an existing polygon.
+        pg.evaluate("evoDraw.select([])")
+        pg.select_option('#cKind', 'polygon')
+        pg.fill('#cW', '30'); pg.fill('#cH', '30'); pg.fill('#cSides', '5')
+        pg.click('#cMake')
+        pg.click('#sidesBtns button[data-n="8"]')
+        sides8 = pg.evaluate("evoDraw.sel()[0].segments.length")
+        check('quick button sets polygon to 8 sides', sides8 == 8, sides8)
+
+        # Gradient fill on selection.
+        pg.evaluate("""() => { const sel = document.querySelector('#boxFill select'); sel.value = 'linear'; sel.dispatchEvent(new Event('change')); }""")
+        grad = pg.evaluate("evoDraw.sel()[0].fillColor && evoDraw.sel()[0].fillColor.type")
+        check('linear gradient applied to fill', grad == 'gradient', grad)
+
+        # Step-and-repeat duplicates.
+        pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}})[0]])")
+        before = item_count(pg)
+        pg.fill('#rpN', '3')
+        pg.click('#rpGo')
+        check('step-and-repeat adds 3 copies', item_count(pg) == before + 3, (before, item_count(pg)))
+        pg.keyboard.press('Control+z')
+
+        # Layer order keys: Shift+PageDown sends selection to back.
+        pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}}).pop()])")
+        idx_before = pg.evaluate("evoDraw.sel()[0].index")
+        pg.keyboard.press('Shift+PageDown')
+        idx_after = pg.evaluate("evoDraw.sel()[0].index")
+        check('Shift+PageDown sends object back', idx_after == 0 and idx_before != 0, (idx_before, idx_after))
+
+        # 6. Raster trace.
+        pg.evaluate("evoDraw.select([])")
+        pg.evaluate("""() => new Promise(res => {
+            const c = document.createElement('canvas'); c.width = 160; c.height = 160;
+            const x = c.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, 160, 160);
+            x.fillStyle = '#000000'; x.beginPath(); x.arc(80, 80, 55, 0, Math.PI * 2); x.fill();
+            const r = new paper.Raster({source: c.toDataURL('image/png')});
+            r.onLoad = () => { r.fitBounds(new paper.Rectangle(0, 0, 200, 200)); r.position = new paper.Point(400, 400); evoDraw.select([r]); res(true); };
+        })""")
+        pg.click('#trGo')
+        traced = pg.evaluate("({rasters: paper.project.getItems({class: paper.Raster}).length, paths: paper.project.getItems({class: paper.Path}).filter(function(p){return p.segments.length>3}).length})")
+        check('trace replaces raster with vector paths', traced['rasters'] == 0 and traced['paths'] >= 1, traced)
+
+        # 7. Convert vectors to bitmap at 150 DPI.
+        pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}}).pop()])")
+        pg.select_option('#dpiSel', '150')
+        exp = round(pg.evaluate("evoDraw.sel()[0].bounds.width") * 150 / 96)
+        pg.click('#bmGo')
+        pg.wait_for_function("paper.project.getItems({class: paper.Raster}).length > 0", timeout=5000)
+        pg.wait_for_timeout(200)
+        bmp = pg.evaluate("paper.project.getItems({class: paper.Raster}).map(function(r){return r.width})")
+        check('convert to bitmap at 150 DPI', any(abs(w - exp) <= 2 for w in bmp), (bmp, exp))
+
+        # 7b. Color fields: HEX, then CMYK -> RGB.
+        pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'ellipse'}}).length ? paper.project.getItems({data:{kind:'ellipse'}})[0] : paper.project.getItems({data:{kind:'rect'}})[0]])")
+        pg.evaluate("""() => { const h = document.querySelector('#boxFill input[type=text]'); h.value = '#ff0000'; h.dispatchEvent(new Event('change')); }""")
+        f1 = pg.evaluate("evoDraw.sel()[0].fillColor.toCSS(true)")
+        pg.evaluate("""() => { const sel = document.querySelector('#boxFill select'); sel.value = 'solid'; sel.dispatchEvent(new Event('change')); }""")
+        check('HEX input sets solid fill', f1 == '#ff0000' or pg.evaluate("evoDraw.sel()[0].fillColor.toCSS(true)") == '#ff0000', f1)
+        ins = pg.query_selector_all('#boxFill .crow input')
+        ins[0].fill('0'); ins[1].fill('0'); ins[2].fill('255'); ins[2].press('Enter')
+        f2 = pg.evaluate("evoDraw.sel()[0].fillColor.toCSS(true)")
+        check('RGB input sets fill to #0000ff', f2 == '#0000ff', f2)
+        cm = pg.query_selector_all('#boxFill .crow input')[3:7]
+        cm[0].fill('100'); cm[1].fill('0'); cm[2].fill('0'); cm[3].fill('0'); cm[3].press('Enter')
+        f3 = pg.evaluate("evoDraw.sel()[0].fillColor.toCSS(true)")
+        check('CMYK 100,0,0,0 gives cyan #00ffff', f3 == '#00ffff', f3)
+
+        # 7c. Transform: scale %, mirror, rotate copies, skew, apply-to-duplicate.
+        pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}})[0]])")
+        w0 = pg.evaluate("evoDraw.sel()[0].bounds.width")
+        pg.fill('#scW', '200'); pg.fill('#scH', '100'); pg.click('#btnScale')
+        w1 = pg.evaluate("evoDraw.sel()[0].bounds.width")
+        check('scale 200% doubles width', abs(w1 - 2 * w0) < 0.5, (w0, w1))
+        pg.click('#btnMirH')
+        check('mirror H keeps item count', pg.evaluate("evoDraw.sel().length") == 1)
+        pg.fill('#rotCopies', '3'); pg.fill('#rotBy', '45'); pg.click('#btnRotate')
+        check('rotate with 3 copies gives 3 new objects', pg.evaluate("evoDraw.sel().length") == 3)
+        pg.keyboard.press('Control+z')
+        pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}})[0]])")
+        pg.fill('#skX', '10'); pg.click('#btnSkew')
+        check('skew changes bounds', abs(pg.evaluate("evoDraw.sel()[0].bounds.width") - w1) > 0.1)
+        pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}})[0]])")
+        before_n = pg.evaluate("paper.project.getItems({class: paper.Path}).length")
+        pg.check('#applyDup')
+        pg.fill('#scW', '50'); pg.fill('#scH', '50'); pg.click('#btnScale')
+        pg.uncheck('#applyDup')
+        check('apply-to-duplicate adds one path', pg.evaluate("paper.project.getItems({class: paper.Path}).length") == before_n + 1)
+
+        # 7d. Text: bold, italic, alignment, then edit it again.
+        pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.PointText})[0]])")
+        pg.click('#tBold'); pg.click('#tItalic'); pg.select_option('#pAlign', 'center')
+        tstyle = pg.evaluate("(function(t){return [t.fontWeight, t.fontStyle, t.justification]})(evoDraw.sel()[0])")
+        check('bold, italic, centre applied', tstyle == ['bold', 'italic', 'center'], tstyle)
+        pg.evaluate("""() => { const t = evoDraw.sel()[0]; window.__tp = t.point; }""")
+        pg.mouse.dblclick(*pick_page_point(pg, 25, 200))
+        pg.wait_for_timeout(150)
+        pg.keyboard.press('Control+a')
+        pg.keyboard.type('Baris 1\nBaris 2')
+        pg.keyboard.press('Control+Enter')
+        multi = pg.evaluate("paper.project.getItems({class: paper.PointText}).map(function(t){return t.content})")
+        check('multi-line text edited later', any('Baris 2' in c for c in multi), multi)
+
+        # 7e. Text to curves (approximate: traced rendering of the text).
+        pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.PointText})[0]])")
+        tb = pg.evaluate("(function(){var b=evoDraw.sel()[0].bounds; return [b.width, b.height]})()")
+        pg.click('#tToCurves')
+        pg.wait_for_timeout(200)
+        tc = pg.evaluate("(function(){var s=evoDraw.sel(); if(!s.length) return null; var b=s[0].bounds; return [b.width, b.height, s[0]._class]})()")
+        check('text to curves leaves no PointText', pg.evaluate("paper.project.getItems({class: paper.PointText}).length") == 0)
+        check('text to curves result matches text size (no box)', tc and abs(tc[0] - tb[0]) < 0.25 * tb[0] and abs(tc[1] - tb[1]) < 0.25 * tb[1], (tb, tc))
+
+        # 7f. Save and reopen a .evodraw file.
+        pg.evaluate("evoDraw.select([])")
+        n_before = pg.evaluate("evoDraw.snapshot()")
+        with pg.expect_download() as dl:
+            pg.click('button[data-act=save]')
+        ev_path = os.path.join(tempfile.mkdtemp(prefix='evo_'), 'doc.evodraw')
+        dl.value.save_as(ev_path)
+        pg.evaluate("evoDraw.restore(JSON.stringify({w:794,h:1123,a:0,j:'[]'}))")
+        pg.set_input_files('#fileOpen', ev_path)
+        pg.wait_for_timeout(400)
+        n_after = pg.evaluate("evoDraw.snapshot()")
+        import re as _re
+        norm = lambda x: _re.sub(r'#\d+', '#', x)
+        check('save and reopen restores identical document', norm(n_after) == norm(n_before), (len(n_before), len(n_after)))
+
+        # 7g. Color trace preset with several colours.
+        pg.evaluate("""() => new Promise(res => {
+            const c = document.createElement('canvas'); c.width = 120; c.height = 120;
+            const x = c.getContext('2d'); x.fillStyle = '#ff0000'; x.fillRect(0, 0, 60, 120);
+            x.fillStyle = '#0000ff'; x.fillRect(60, 0, 60, 120);
+            const r = new paper.Raster({source: c.toDataURL('image/png')});
+            r.onLoad = () => { r.fitBounds(new paper.Rectangle(0, 0, 150, 150)); evoDraw.select([r]); res(true); };
+        })""")
+        pg.select_option('#trPreset', 'color')
+        pg.click('#trGo')
+        colour_paths = pg.evaluate("paper.project.getItems({class: paper.Path}).filter(function(p){return p.fillColor}).map(function(p){return p.fillColor.toCSS(true)})")
+        check('colour trace yields red and blue fills', '#ff0000' in colour_paths and '#0000ff' in colour_paths, colour_paths[:6])
+
+        # 8. Undo everything, then a screenshot.
+        pg.keyboard.press('Control+z')
+        pg.evaluate("evoDraw.select([])")
+        pg.wait_for_timeout(300)
+        pg.screenshot(path=SHOT)
+
+        real_errors = [e for e in errors]
+        check('no console or page errors', not real_errors, real_errors[:5])
+        browser.close()
+
+    failed = [r for r in results if not r[1]]
+    print('\n%d passed, %d failed' % (len(results) - len(failed), len(failed)))
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(run())

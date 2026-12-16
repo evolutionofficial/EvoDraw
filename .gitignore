@@ -1,0 +1,7 @@
+node_modules/
+dist/
+__pycache__/
+shot.png
+out.png
+v*.png
+v.py
