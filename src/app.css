@@ -13,7 +13,7 @@ label.chk input{margin:0}
 .muted{color:#7d8593;margin:6px 0}
 
 [hidden]{display:none!important}
-:root{--rul:22px}
+:root{--rul:22px;--dockW:0px}  /* --dockW: width of the docker column (0 when none is open) */
 body.no-rulers{--rul:0px}
 #topbar{background:#262932;border-bottom:1px solid #15171c;position:relative;z-index:40;flex:none}
 .brand{font-weight:700;color:#8ab4f8;margin-right:6px;letter-spacing:.3px}
@@ -75,7 +75,7 @@ body{display:flex;flex-direction:column}
 #tools button:hover{background:#353a46}
 #tools button.on{background:#2d6cdf;border-color:#4d8bff}
 
-#stage{position:absolute;left:calc(44px + var(--rul));right:304px;top:var(--rul);bottom:14px;overflow:hidden;background:#f4f4f4;cursor:default}
+#stage{position:absolute;left:calc(44px + var(--rul));right:calc(44px + var(--dockW));top:var(--rul);bottom:14px;overflow:hidden;background:#f4f4f4;cursor:default}
 /* Rulers: light strips with dark labels. The canvas holds only ticks and labels, so the fill is CSS. */
 #rulH,#rulV{position:absolute;z-index:3;background:#e9ecf2;display:block;user-select:none;touch-action:none}
 #rulH{box-shadow:inset 0 -1px 0 #9aa2b1;cursor:ns-resize}
@@ -91,16 +91,16 @@ body.no-rulers #rulCorner{display:none}
 #guideTip{position:fixed;z-index:70;pointer-events:none;background:#1e2026;color:#e6ecff;border:1px solid #2f80ff;border-radius:4px;padding:2px 6px;font:11px ui-monospace,Menlo,Consolas,monospace;white-space:nowrap}
 #stage[data-tool=select][data-guide=h]{cursor:ns-resize}
 #stage[data-tool=select][data-guide=v]{cursor:ew-resize}
-#rulH{left:calc(44px + var(--rul));top:0;right:304px;height:var(--rul)}
+#rulH{left:calc(44px + var(--rul));top:0;right:calc(44px + var(--dockW));height:var(--rul)}
 #rulV{left:44px;top:var(--rul);bottom:14px;width:var(--rul)}
 body.no-rulers #rulH,body.no-rulers #rulV{display:none}
 #stage[data-tool="pen"],#stage[data-tool="free"],#stage[data-tool="rect"],#stage[data-tool="ellipse"],#stage[data-tool="polygon"],#stage[data-tool="star"],#stage[data-tool="line"],#stage[data-tool="zoom"],#stage[data-tool="pick"]{cursor:crosshair}
 #stage[data-tool="text"]{cursor:text}
 #stage[data-tool="hand"]{cursor:grab}
-/* Scrollbars: bottom edge of the canvas and its right edge (between canvas and properties panel). */
+/* Scrollbars: bottom edge of the canvas and its right edge (between canvas and the docker column). */
 .sb{position:absolute;z-index:3;display:flex;background:#1a1d24;user-select:none;touch-action:none}
-.sbh{left:calc(44px + var(--rul));right:304px;bottom:0;height:14px;flex-direction:row}
-.sbv{top:var(--rul);right:290px;bottom:14px;width:14px;flex-direction:column}
+.sbh{left:calc(44px + var(--rul));right:calc(44px + var(--dockW));bottom:0;height:14px;flex-direction:row}
+.sbv{top:var(--rul);right:calc(30px + var(--dockW));bottom:14px;width:14px;flex-direction:column}
 .sb .sba{flex:none;width:14px;height:14px;padding:0;margin:0;border:0;border-radius:0;background:#262932;color:#aab0bd;display:flex;align-items:center;justify-content:center}
 .sb .sba:hover{background:#353a46}
 .sb .sba svg{display:block;pointer-events:none}
@@ -163,6 +163,31 @@ body.no-rulers #rulH,body.no-rulers #rulV{display:none}
 #menuSheet{display:contents}
 .mbar,.sheetx{display:none}
 #palette .sw{-webkit-touch-callout:none}
+
+/* ---------- desktop: dockers (CorelDRAW-style panels). Only open dockers take room; the palette stays at the edge. ---------- */
+@media (min-width:900px) and (min-height:501px){
+  body.dock-open{--dockW:260px}
+  body:not(.dock-open) #side{display:none}
+  #side section.dock{border-bottom:0;margin:0;padding:0 0 4px}
+  #side .dock:not(.dkact){display:none}
+  #side .txp:not(.txact){display:none}
+  #side .dkmain>h3,#side #secBitmap>h3{display:none}
+  #side #secBitmap{border:0;margin:0;padding:0}
+  #side .dkh{display:flex;align-items:center;justify-content:space-between;gap:6px;height:26px;margin:0 -10px 8px;padding:0 4px 0 10px;background:#2b2f38;border-bottom:1px solid #15171c}
+  #side .dkt{font-weight:600;color:#dfe3ec;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #side .dkx{width:22px;height:20px;min-width:0;padding:0;flex:none;background:transparent;border-color:transparent;font-size:16px;line-height:1}
+  #side .dkx:hover{background:#3a404d}
+  #side #dkTabs{display:flex;gap:2px;margin:-8px -10px 8px;padding:5px 5px 0;background:#1b1e25;border-bottom:1px solid #15171c;overflow-x:auto;scrollbar-width:none}
+  #side #dkTabs::-webkit-scrollbar{display:none}
+  #side #dkTabs button{width:auto;flex:0 1 auto;min-width:0;padding:4px 9px;font-size:11px;white-space:nowrap;background:#262932;border-bottom:0;border-radius:5px 5px 0 0}
+  #side #dkTabs button[aria-selected=true]{background:#363c48;color:#fff}
+  #side .txtabs{display:flex;flex-wrap:wrap;gap:3px;margin:0 0 8px}
+  #side .txh{display:none}
+  #side .txtabs button{width:auto;flex:1 1 auto;padding:3px 6px;font-size:11px}
+  /* Nothing selected: a docker's controls are greyed out, but its title bar and sub-tabs stay usable. */
+  body[data-sel="0"] #side .needsel>:not(.dkh):not(.txtabs){opacity:.45;pointer-events:none}
+  #side .txp{margin:0 0 2px}
+}
 
 /* ---------- phone layout: narrow screens and short landscape screens ---------- */
 @media (max-width:899px),(max-height:500px){

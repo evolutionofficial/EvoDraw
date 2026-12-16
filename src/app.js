@@ -2013,12 +2013,15 @@ function refreshProps() {
   var sel = S.selection.filter(inserted);
   var one = sel.length === 1 ? sel[0] : null;
   var hasSel = sel.length > 0;
-  show('secPage', !hasSel);
-  show('secTransform', hasSel);
-  show('secFill', hasSel);
-  show('secStroke', hasSel);
-  show('secRepeat', hasSel);
-  show('secBitmap', hasSel);
+  // On the phone these sections follow the selection; on the desktop they stay open as dockers (greyed out when empty).
+  var keepDesk = !isPhone();
+  document.body.setAttribute('data-sel', hasSel ? '1' : '0');
+  show('secPage', !hasSel || keepDesk);
+  show('secTransform', hasSel || keepDesk);
+  show('secFill', hasSel || keepDesk);
+  show('secStroke', hasSel || keepDesk);
+  show('secRepeat', hasSel || keepDesk);
+  show('secBitmap', hasSel || keepDesk);
   var hasText = sel.some(function (i) { return i._class === 'PointText'; });
   show('secText', hasText);
   var shapeOk = one && one.data && (one.data.kind === 'rect' || one.data.kind === 'polygon' || one.data.kind === 'star');
@@ -2027,13 +2030,17 @@ function refreshProps() {
   show('lblSides', !!(one && one.data && (one.data.kind === 'polygon' || one.data.kind === 'star')));
   show('secNode', S.tool === 'node' && !!S.node.path);
   setVal('unitSel', S.units);
+  setVal('pgUnit', S.units);
+  setPressed('pgPortrait', S.pageH >= S.pageW);
+  setPressed('pgLandscape', S.pageW > S.pageH);
   setVal('pgPreset', presetName());
   setVal('pgW', fmt(toU(S.pageW)));
   setVal('pgH', fmt(toU(S.pageH)));
   if (hasSel) {
     var B = selBounds(sel);
-    setVal('pX', fmt(round(toU(B.left))));
-    setVal('pY', fmt(round(toU(B.top))));
+    var relPos = !!$('#posRel') && $('#posRel').checked;
+    setVal('pX', relPos ? '0' : fmt(round(toU(B.left))));
+    setVal('pY', relPos ? '0' : fmt(round(toU(B.top))));
     setVal('pW', fmt(round(toU(B.width))));
     setVal('pH', fmt(round(toU(B.height))));
     setVal('pRot', one ? fmt(round(one.getRotation())) : '');
@@ -2092,8 +2099,9 @@ function applyTransform(which, val) {
   var v = parseNum(val);
   if (v === null) return refreshAll();
   mutate(function () {
-    if (which === 'x') sel.forEach(function (i) { i.translate(P(fromU(v) - B.left, 0)); });
-    else if (which === 'y') sel.forEach(function (i) { i.translate(P(0, fromU(v) - B.top)); });
+    var rel = !!$('#posRel') && $('#posRel').checked;   // relative position: the field is an offset
+    if (which === 'x') sel.forEach(function (i) { i.translate(P(rel ? fromU(v) : fromU(v) - B.left, 0)); });
+    else if (which === 'y') sel.forEach(function (i) { i.translate(P(0, rel ? fromU(v) : fromU(v) - B.top)); });
     else if (which === 'w' || which === 'h') {
       var pv = fromU(v);
       var nw = which === 'w' ? pv : B.width, nh = which === 'h' ? pv : B.height;
@@ -2209,13 +2217,59 @@ function rotateCopies() {
   });
   refreshAll();
 }
+// One step applied to the selection. With copies, copy k (1..n) is a clone that has had k steps, so each copy moves further.
+function applyStep(stepFn, copiesRaw) {
+  var copies = intIn(copiesRaw, 0, 500, 0);
+  if (!copies) return transformOp(function (t, B) { t.forEach(function (i) { stepFn(i, B, 1); }); });
+  var made = [];
+  mutate(function () {
+    var src = S.selection.filter(inserted);
+    if (!src.length) return;
+    var B = selBounds(src);
+    for (var k = 1; k <= copies; k++) {
+      src.forEach(function (i) {
+        var c = i.clone({ insert: true });
+        stepFn(c, B, k);
+        made.push(c);
+      });
+    }
+    setSelectionRaw(made);
+  });
+  refreshAll();
+}
 function scaleSel() {
   var sx = (parseNum($('#scW').value) || 100) / 100, sy = (parseNum($('#scH').value) || 100) / 100;
-  transformOp(function (t, B) { t.forEach(function (i) { i.scale(sx, sy, B.center); }); });
+  applyStep(function (i, B, k) { i.scale(Math.pow(sx, k), Math.pow(sy, k), B.center); }, $('#scCopies').value);
 }
 function skewSel() {
   var hx = parseNum($('#skX').value) || 0, vy = parseNum($('#skY').value) || 0;
-  transformOp(function (t, B) { t.forEach(function (i) { i.skew(hx, vy, B.center); }); });
+  applyStep(function (i, B, k) { i.skew(hx * k, vy * k, B.center); }, $('#skCopies').value);
+}
+// Position Apply: the X/Y fields are absolute, or offsets when "Relative position" is on.
+function posApply() {
+  var sel = S.selection.filter(inserted);
+  if (!sel.length) return;
+  var B = selBounds(sel);
+  var rel = $('#posRel').checked;
+  var xv = parseNum($('#pX').value), yv = parseNum($('#pY').value);
+  var dx = xv === null ? 0 : (rel ? fromU(xv) : fromU(xv) - B.left);
+  var dy = yv === null ? 0 : (rel ? fromU(yv) : fromU(yv) - B.top);
+  applyStep(function (i, Bk, k) { i.translate(P(dx * k, dy * k)); }, $('#posCopies').value);
+  // The offsets were used: clear them, so a second Apply does not move again.
+  if (rel) { $('#pX').value = '0'; $('#pY').value = '0'; }
+}
+// Size Apply: W/H are the target size; "Kunci rasio" keeps the proportions from W.
+function sizeApply() {
+  var sel = S.selection.filter(inserted);
+  if (!sel.length) return;
+  var B = selBounds(sel);
+  var wv = parseNum($('#pW').value), hv = parseNum($('#pH').value);
+  var nw = wv === null ? B.width : fromU(wv), nh = hv === null ? B.height : fromU(hv);
+  if ($('#pLock').checked && B.width > 0 && B.height > 0) {
+    if (wv !== null) nh = nw * B.height / B.width; else nw = nh * B.width / B.height;
+  }
+  var fx = B.width > 0 ? Math.max(nw, 0.01) / B.width : 1, fy = B.height > 0 ? Math.max(nh, 0.01) / B.height : 1;
+  applyStep(function (i, Bk, k) { i.scale(Math.pow(fx, k), Math.pow(fy, k), Bk.topLeft); }, $('#szCopies').value);
 }
 function mirrorSel(axis) {
   transformOp(function (t, B) { t.forEach(function (i) { i.scale(axis === 'H' ? -1 : 1, axis === 'V' ? -1 : 1, B.center); }); });
@@ -2231,10 +2285,11 @@ function wireProps() {
   $('#pgPreset').onchange = applyPage;
   $('#pgW').onchange = function () { $('#pgPreset').value = 'custom'; applyPage(); };
   $('#pgH').onchange = function () { $('#pgPreset').value = 'custom'; applyPage(); };
-  $('#pX').onchange = function () { applyTransform('x', this.value); };
-  $('#pY').onchange = function () { applyTransform('y', this.value); };
-  $('#pW').onchange = function () { applyTransform('w', this.value); };
-  $('#pH').onchange = function () { applyTransform('h', this.value); };
+  // Phone: a changed field applies at once. Desktop: the Apply button (or Enter) applies, so Copies are made once.
+  $('#pX').onchange = function () { if (isPhone()) applyTransform('x', this.value); };
+  $('#pY').onchange = function () { if (isPhone()) applyTransform('y', this.value); };
+  $('#pW').onchange = function () { if (isPhone()) applyTransform('w', this.value); };
+  $('#pH').onchange = function () { if (isPhone()) applyTransform('h', this.value); };
   $('#pRot').onchange = function () { applyTransform('rot', this.value); };
   $('#btnScale').onclick = scaleSel;
   $('#btnRotate').onclick = rotateCopies;
@@ -2585,7 +2640,7 @@ var ACTIONS = {
   copy: copySel,
   paste: pasteClip,
   duplicate: duplicateSel,
-  stepRepeat: function () { revealPanel('secRepeat', 'rpN'); },
+  stepRepeat: function () { revealPanel('repeat', 'rpN'); },
   selectAll: selectAll,
   delete: deleteSel,
   zoomIn: function () { zoomCenter(1.25); },
@@ -2593,7 +2648,7 @@ var ACTIONS = {
   fit: fitPage,
   fitAll: fitAll,
   clearGuides: clearGuides,
-  pageSetup: function () { setSelectionRaw([]); refreshAll(); revealPanel('secPage', 'pgPreset'); },
+  pageSetup: function () { setSelectionRaw([]); refreshAll(); revealPanel('page', 'pgPreset'); },
   addLayer: addLayer,
   textTool: function () { setTool('text'); },
   editText: function () {
@@ -2601,8 +2656,8 @@ var ACTIONS = {
     if (t) beginTextEdit(t, null);
   },
   toCurves: convertToCurves,
-  toBitmapPanel: function () { revealPanel('secBitmap', 'dpiSel'); },
-  tracePanel: function () { revealPanel('secBitmap', 'trPreset'); },
+  toBitmapPanel: function () { revealPanel('convert', 'dpiSel'); },
+  tracePanel: function () { revealPanel('trace', 'trPreset'); },
   weld: function () { booleanSel('weld'); },
   trim: function () { booleanSel('trim'); },
   intersect: function () { booleanSel('intersect'); },
@@ -2673,7 +2728,7 @@ function wireToolbar() {
 var IS_MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
 // Shortcuts are written as Cmd+X in the markup: the command key on Mac, Ctrl elsewhere.
 function keyLabel(s) {
-  return IS_MAC ? s.replace(/Cmd\+/g, '⌘').replace(/Shift\+/g, '⇧').replace(/\+/g, '') : s.replace(/Cmd/g, 'Ctrl');
+  return IS_MAC ? s.replace(/Cmd\+/g, '⌘').replace(/Shift\+/g, '⇧').replace(/Alt\+/g, '⌥').replace(/\+/g, '') : s.replace(/Cmd/g, 'Ctrl');
 }
 function labelShortcuts() {
   $$('#topbar .kb').forEach(function (e) { e.textContent = keyLabel(e.textContent); });
@@ -2855,17 +2910,16 @@ function refreshMenus() {
     texts: sel.filter(function (i) { return i._class === 'PointText'; }).length,
     rasters: sel.filter(function (i) { return i._class === 'Raster'; }).length
   };
-  $$('#topbar [data-need]').forEach(function (b) {
+  $$('#topbar [data-need], #side [data-need]').forEach(function (b) {
     var f = NEED[b.getAttribute('data-need')];
     b.disabled = f ? !f(c) : false;
   });
 }
 
-// Shows a side-panel section (or the properties sheet on a phone) and focuses one of its fields.
-function revealPanel(sec, field) {
+// Opens a docker (or the properties sheet on a phone) and focuses one of its fields.
+function revealPanel(key, field, tx) {
   if (isPhone()) { setSheet('props'); return; }
-  var el = $('#' + sec), side = $('#side');
-  if (el && el.offsetParent) side.scrollTop = Math.max(0, el.offsetTop - 8);
+  openDock(key, tx);
   var f = $('#' + field);
   if (f && f.offsetParent) f.focus();
 }
@@ -2943,7 +2997,11 @@ function wirePropBar() {
     });
   };
   fwd('pbPreset', 'pgPreset'); fwd('pbPgW', 'pgW'); fwd('pbPgH', 'pgH'); fwd('pbUnit', 'unitSel');
-  fwd('pbX', 'pX'); fwd('pbY', 'pY'); fwd('pbW', 'pW'); fwd('pbH', 'pH'); fwd('pbRot', 'pRot');
+  // The bar's position and size fields always apply at once (the desktop panel applies with its Apply button).
+  ['x', 'y', 'w', 'h'].forEach(function (which) {
+    $('#pb' + which.toUpperCase()).addEventListener('change', function () { applyTransform(which, this.value); refreshAll(); });
+  });
+  fwd('pbRot', 'pRot');
   fwd('pbStroke', 'pStrokeW'); fwd('pbRadius', 'pRadius'); fwd('pbSides', 'pSides');
   fwd('pbFont', 'pFont'); fwd('pbSize', 'pFontSize'); fwd('pbAlign', 'pAlign');
   var nudgeOrOffset = function (id, apply) {
@@ -3356,6 +3414,171 @@ function wireSheets() {
   $$('#menuSheet [data-act]').forEach(function (b) { b.addEventListener('click', function () { setSheet(''); }); });
 }
 
+/* ---------- desktop dockers: panels beside the canvas, opened on demand (phone: the Properti sheet, unchanged) ---------- */
+var DOCK_TITLES = {
+  transform: 'Transformations', repeat: 'Step and Repeat', align: 'Align and Distribute', objects: 'Object Manager',
+  props: 'Properties', create: 'Create Object', trace: 'Trace Bitmap', convert: 'Convert to Bitmap', page: 'Page Setup'
+};
+var DOCK_TX = { pos: 'Position', rot: 'Rotate', scale: 'Scale and Mirror', size: 'Size', skew: 'Skew' };
+var DOCK_KEY = 'evodraw.dockers';
+var DK = { open: [], active: null, tx: 'pos' };   // open dockers in tab order, the shown one, the Transformations sub-tab
+
+function dockAllowed() { return !isPhone(); }
+function dockOpen(key) { return DK.open.indexOf(key) >= 0; }
+function saveDock() {
+  try { localStorage.setItem(DOCK_KEY, JSON.stringify({ open: DK.open, active: DK.active, tx: DK.tx })); } catch (e) { /* storage unavailable */ }
+}
+function loadDock() {
+  try {
+    var o = JSON.parse(localStorage.getItem(DOCK_KEY) || 'null');
+    if (!o || !Array.isArray(o.open)) return;
+    DK.open = o.open.filter(function (k) { return !!DOCK_TITLES[k]; });
+    DK.active = DK.open.indexOf(o.active) >= 0 ? o.active : (DK.open[0] || null);
+    if (DOCK_TX[o.tx]) DK.tx = o.tx;
+  } catch (e) { /* unreadable saved state: start with nothing open */ }
+}
+// Applies DK to the DOM: column visibility, the shown docker, tabs, sub-tabs and the Window menu checks.
+function renderDocks() {
+  var on = dockAllowed() && DK.open.length > 0;
+  document.body.classList.toggle('dock-open', on);
+  Object.keys(DOCK_TITLES).forEach(function (k) {
+    var act = on && DK.active === k;
+    $$('#side [data-dock="' + k + '"]').forEach(function (el) { el.classList.toggle('dkact', act); });
+  });
+  $$('#side .dkt').forEach(function (t) {
+    t.textContent = DOCK_TITLES[t.parentNode.parentNode.getAttribute('data-dock')] || '';
+  });
+  var tabs = $('#dkTabs');
+  tabs.innerHTML = '';
+  DK.open.forEach(function (k) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', k === DK.active ? 'true' : 'false');
+    b.textContent = DOCK_TITLES[k];
+    b.onclick = function () { activateDock(k); };
+    tabs.appendChild(b);
+  });
+  $$('#txTabs button').forEach(function (b) {
+    var cur = b.getAttribute('data-tx') === DK.tx;
+    b.setAttribute('aria-selected', cur ? 'true' : 'false');
+    b.classList.toggle('on', cur);
+  });
+  $$('#side .txp').forEach(function (p) { p.classList.toggle('txact', p.getAttribute('data-tx') === DK.tx); });
+  $$('#topbar [data-dock]').forEach(function (m) {
+    m.setAttribute('aria-checked', dockOpen(m.getAttribute('data-dock')) ? 'true' : 'false');
+  });
+}
+// The canvas loses or gains the column's width; the view centre stays where it was.
+function dockLayout(change) {
+  var keep = paper.view.center;
+  change();
+  resizeStage();
+  paper.view.center = keep;
+  updatePage();
+}
+function openDock(key, tx) {
+  if (!dockAllowed() || !DOCK_TITLES[key]) return;
+  if (DOCK_TX[tx]) DK.tx = tx;
+  dockLayout(function () {
+    if (!dockOpen(key)) DK.open.push(key);
+    DK.active = key;
+    renderDocks();
+  });
+  $('#side').scrollTop = 0;
+  saveDock();
+}
+function activateDock(key) {
+  DK.active = key;
+  renderDocks();
+  $('#side').scrollTop = 0;
+  saveDock();
+}
+function closeDock(key) {
+  dockLayout(function () {
+    DK.open = DK.open.filter(function (k) { return k !== key; });
+    if (DK.active === key) DK.active = DK.open.length ? DK.open[DK.open.length - 1] : null;
+    renderDocks();
+  });
+  $('#side').scrollTop = 0;
+  saveDock();
+}
+function toggleDock(key) { if (dockOpen(key)) closeDock(key); else openDock(key); }
+
+// Shortcuts that open dockers. Capture phase, so they win over the canvas keys they share a letter with.
+function wireDockKeys() {
+  document.addEventListener('keydown', function (ev) {
+    if (!dockAllowed()) return;
+    var k = ev.key, kl = k.length === 1 ? k.toLowerCase() : k;
+    var tx = { F7: 'pos', F8: 'rot', F9: 'scale', F10: 'size' }[k];
+    if (ev.altKey && !ev.metaKey && !ev.ctrlKey && tx) openDock('transform', tx);
+    else if (ev.altKey && !ev.metaKey && !ev.ctrlKey && k === 'Enter') openDock('props');
+    else if ((ev.metaKey || ev.ctrlKey) && ev.shiftKey && kl === 'd') openDock('repeat');
+    else return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+  }, true);
+}
+
+// Dockers never keep the keyboard after a change: focus goes back to the canvas, so its shortcuts work.
+function wireDock() {
+  var side = $('#side');
+  // Pressing a docker button keeps the focus where it was, so a typed value is still in its field when Apply runs.
+  side.addEventListener('mousedown', function (ev) {
+    if (dockAllowed() && ev.target.closest && ev.target.closest('button')) ev.preventDefault();
+  });
+  side.addEventListener('click', function () {
+    var a = document.activeElement;
+    if (dockAllowed() && a && a !== document.body && side.contains(a) && a.blur) a.blur();
+  });
+  // A typed number or text stays as typed until Apply (or Enter) uses it; checkboxes and menus refresh at once.
+  side.addEventListener('change', function (ev) {
+    var t = ev.target;
+    if (!dockAllowed()) return;
+    if (t.blur) t.blur();
+    if (!(t.tagName === 'INPUT' && (t.type === 'text' || t.type === 'number'))) refreshAll();
+  });
+  side.addEventListener('keydown', function (ev) {
+    if (dockAllowed() && ev.target.tagName === 'INPUT' && (ev.key === 'Enter' || ev.key === 'Escape')) ev.target.blur();
+  });
+  $$('#topbar [data-dock]').forEach(function (b) {
+    b.addEventListener('click', function () { toggleDock(b.getAttribute('data-dock')); });
+  });
+  $$('#topbar [data-dock-tx]').forEach(function (b) {
+    b.addEventListener('click', function () { openDock('transform', b.getAttribute('data-dock-tx')); });
+  });
+  $$('#side .dkx').forEach(function (b) {
+    b.addEventListener('click', function () { closeDock(b.closest('[data-dock]').getAttribute('data-dock')); });
+  });
+  $$('#txTabs button').forEach(function (b) {
+    b.addEventListener('click', function () { DK.tx = b.getAttribute('data-tx'); renderDocks(); saveDock(); });
+  });
+  // Buttons in dockers that run the same actions as the menus.
+  $$('#side [data-act]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var fn = ACTIONS[b.getAttribute('data-act')];
+      if (fn) fn();
+      refreshAll();
+    });
+  });
+  $('#posApply').onclick = posApply;
+  // Enter in a position or size field applies it on the desktop.
+  ['pX', 'pY'].forEach(function (id) {
+    $('#' + id).addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && !isPhone()) posApply(); });
+  });
+  ['pW', 'pH'].forEach(function (id) {
+    $('#' + id).addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && !isPhone()) sizeApply(); });
+  });
+  $('#szApply').onclick = sizeApply;
+  $('#pgUnit').onchange = function () { S.units = this.value; refreshAll(); };
+  $('#pgPortrait').onclick = function () { setOrientation(false); refreshAll(); };
+  $('#pgLandscape').onclick = function () { setOrientation(true); refreshAll(); };
+  // Double-clicking the fill or outline indicator opens Properties.
+  ['indFill', 'indStroke'].forEach(function (id) {
+    $('#' + id).addEventListener('dblclick', function () { openDock('props'); });
+  });
+}
+
 var lastLandscape = null;
 function onViewportResize() {
   var landscape = window.innerWidth > window.innerHeight;
@@ -3368,6 +3591,8 @@ function onViewportResize() {
 
 function init() {
   setupCanvas();
+  loadDock();
+  renderDocks();
   var first = !loadAutosave();
   if (first) {
     var l = new paper.Layer();
@@ -3398,6 +3623,8 @@ function init() {
   window.addEventListener('orientationchange', function () { setTimeout(onViewportResize, 300); });
   wireTouch();
   wireSheets();
+  wireDock();
+  wireDockKeys();
   setTool('select');
   refreshAll();
   window.evoDraw = {

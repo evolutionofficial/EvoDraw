@@ -95,6 +95,23 @@ def menu_pick(pg, title, label):
     pg.click('#menubar .menu.open .dd .mi:has-text("%s")' % label)
 
 
+DOCK_TITLE = {'transform': 'Transformations', 'repeat': 'Step and Repeat', 'align': 'Align and Distribute',
+              'objects': 'Object Manager', 'props': 'Properties', 'create': 'Create Object', 'trace': 'Trace Bitmap',
+              'convert': 'Convert to Bitmap', 'page': 'Page Setup'}
+
+
+def dock_show(pg, key, tx=None):
+    """Open a docker through Window > Dockers (if closed), make it the shown one, and pick a Transformations sub-tab."""
+    if pg.get_attribute('#topbar [data-dock="%s"]' % key, 'aria-checked') != 'true':
+        pg.click('#topbar .menu > .mtitle:text-is("Window")')
+        pg.hover('#menubar .menu.open > .dd > .sub > .subt')   # a submenu opens on hover
+        pg.click('#menubar .menu.open .sub.open > .dd > .mi[data-dock="%s"]' % key)
+    elif not pg.evaluate("document.querySelector('#side [data-dock=\"%s\"]').classList.contains('dkact')" % key):
+        pg.click('#dkTabs button:text-is("%s")' % DOCK_TITLE[key])
+    if tx:
+        pg.click('#txTabs button[data-tx="%s"]' % tx)
+
+
 def export_file(pg, fmt, area, name):
     """Export through File > Export SVG/PNG… with the given area; returns the saved file's path."""
     menu_pick(pg, 'File', 'Export ' + fmt)
@@ -301,6 +318,8 @@ def run_scroll(browser):
     pg.reload()
     pg.wait_for_timeout(400)
     pg.evaluate("evoDraw.select([])")
+    # The docker column is shown so the layout checks below measure it (with no docker, the canvas takes its room).
+    dock_show(pg, 'transform')
     # One object well off the page, so the scroll range is larger than the page.
     pg.evaluate("""() => { const r = new paper.Path.Rectangle(new paper.Point(-400, -300), new paper.Size(120, 80));
         r.fillColor = '#00ff00'; paper.view.update(); }""")
@@ -563,7 +582,7 @@ def run_menus(browser):
 
     # 1. Menu bar layout and behaviour.
     titles = pg.evaluate("[...document.querySelectorAll('#menubar .menu > .mtitle')].map(b => b.textContent)")
-    check('menu bar has File, Edit, View, Layout, Object, Bitmaps, Text', titles == ['File', 'Edit', 'View', 'Layout', 'Object', 'Bitmaps', 'Text'], titles)
+    check('menu bar has File, Edit, View, Layout, Object, Bitmaps, Text, Window', titles == ['File', 'Edit', 'View', 'Layout', 'Object', 'Bitmaps', 'Text', 'Window'], titles)
     pg.click('#menubar .menu > .mtitle:text-is("File")')
     check('clicking a menu title opens its dropdown', pg.is_visible('#menubar .menu.open .dd .mi:has-text("Export SVG")'))
     pg.hover('#menubar .menu > .mtitle:text-is("Edit")')
@@ -837,7 +856,7 @@ def run_phone_menus(browser):
     pg.tap('#btnMenu')
     pg.wait_for_timeout(300)
     check('phone: Menu sheet lists the seven menus as sections',
-          visible('#menuSheet') and pg.evaluate("document.querySelectorAll('#menubar .menu > .mtitle').length") == 7)
+          visible('#menuSheet') and pg.evaluate("[...document.querySelectorAll('#menubar .menu > .mtitle')].filter(function(t){return getComputedStyle(t.parentNode).display !== 'none'}).length") == 7)
     menu = pg.evaluate("(() => { const r = document.getElementById('menuSheet').getBoundingClientRect(); return [r.top, r.height]; })()")
     check('phone: Menu sheet at most 60% high', menu[1] <= 0.6 * H + 1, menu)
     check('phone: menu sections start collapsed', pg.evaluate("document.querySelectorAll('#menubar .menu.open').length") == 0)
@@ -1569,6 +1588,7 @@ def run():
 
         # 5. Precise N-gon and mm sizing.
         pg.evaluate("evoDraw.select([])")
+        dock_show(pg, 'create')
         pg.select_option('#cKind', 'polygon')
         pg.fill('#cW', '40')
         pg.fill('#cH', '40')
@@ -1587,6 +1607,7 @@ def run():
 
         # Comma decimals in the W field: 12,5 mm.
         pg.click('#tools [data-tool=select]')
+        dock_show(pg, 'transform', 'size')
         pg.fill('#pW', '12,5')
         pg.press('#pW', 'Enter')
         pg.wait_for_timeout(100)
@@ -1595,9 +1616,11 @@ def run():
 
         # Quick sides buttons change an existing polygon.
         pg.evaluate("evoDraw.select([])")
+        dock_show(pg, 'create')
         pg.select_option('#cKind', 'polygon')
         pg.fill('#cW', '30'); pg.fill('#cH', '30'); pg.fill('#cSides', '5')
         pg.click('#cMake')
+        dock_show(pg, 'props')
         pg.click('#sidesBtns button[data-n="8"]')
         sides8 = pg.evaluate("evoDraw.sel()[0].segments.length")
         check('quick button sets polygon to 8 sides', sides8 == 8, sides8)
@@ -1609,6 +1632,7 @@ def run():
 
         # Step-and-repeat duplicates.
         pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}})[0]])")
+        dock_show(pg, 'repeat')
         before = item_count(pg)
         pg.fill('#rpN', '3')
         pg.click('#rpGo')
@@ -1631,12 +1655,14 @@ def run():
             const r = new paper.Raster({source: c.toDataURL('image/png')});
             r.onLoad = () => { r.fitBounds(new paper.Rectangle(0, 0, 200, 200)); r.position = new paper.Point(400, 400); evoDraw.select([r]); res(true); };
         })""")
+        dock_show(pg, 'trace')
         pg.click('#trGo')
         traced = pg.evaluate("({rasters: paper.project.getItems({class: paper.Raster}).length, paths: paper.project.getItems({class: paper.Path}).filter(function(p){return p.segments.length>3}).length})")
         check('trace replaces raster with vector paths', traced['rasters'] == 0 and traced['paths'] >= 1, traced)
 
         # 7. Convert vectors to bitmap at 150 DPI.
         pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}}).pop()])")
+        dock_show(pg, 'convert')
         pg.select_option('#dpiSel', '150')
         exp = round(pg.evaluate("evoDraw.sel()[0].bounds.width") * 150 / 96)
         pg.click('#bmGo')
@@ -1648,6 +1674,7 @@ def run():
         # 7b. Color fields: HEX, then CMYK -> RGB.
         pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'ellipse'}}).length ? paper.project.getItems({data:{kind:'ellipse'}})[0] : paper.project.getItems({data:{kind:'rect'}})[0]])")
         # Shapes start hollow (no fill), so switch the fill type to Solid first, then type the HEX.
+        dock_show(pg, 'props')
         pg.evaluate("""() => { const sel = document.querySelector('#boxFill select'); sel.value = 'solid'; sel.dispatchEvent(new Event('change')); }""")
         pg.evaluate("""() => { const h = document.querySelector('#boxFill input[type=text]'); h.value = '#ff0000'; h.dispatchEvent(new Event('change')); }""")
         f1 = pg.evaluate("evoDraw.sel()[0].fillColor.toCSS(true)")
@@ -1663,19 +1690,23 @@ def run():
 
         # 7c. Transform: scale %, mirror, rotate copies, skew, apply-to-duplicate.
         pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}})[0]])")
+        dock_show(pg, 'transform', 'scale')
         w0 = pg.evaluate("evoDraw.sel()[0].bounds.width")
         pg.fill('#scW', '200'); pg.fill('#scH', '100'); pg.click('#btnScale')
         w1 = pg.evaluate("evoDraw.sel()[0].bounds.width")
         check('scale 200% doubles width', abs(w1 - 2 * w0) < 0.5, (w0, w1))
         pg.click('#btnMirH')
         check('mirror H keeps item count', pg.evaluate("evoDraw.sel().length") == 1)
+        dock_show(pg, 'transform', 'rot')
         pg.fill('#rotCopies', '3'); pg.fill('#rotBy', '45'); pg.click('#btnRotate')
         check('rotate with 3 copies gives 3 new objects', pg.evaluate("evoDraw.sel().length") == 3)
         pg.keyboard.press('Control+z')
         pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}})[0]])")
+        dock_show(pg, 'transform', 'skew')
         pg.fill('#skX', '10'); pg.click('#btnSkew')
         check('skew changes bounds', abs(pg.evaluate("evoDraw.sel()[0].bounds.width") - w1) > 0.1)
         pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}})[0]])")
+        dock_show(pg, 'transform', 'scale')
         before_n = pg.evaluate("paper.project.getItems({class: paper.Path}).length")
         pg.check('#applyDup')
         pg.fill('#scW', '50'); pg.fill('#scH', '50'); pg.click('#btnScale')
@@ -1684,6 +1715,7 @@ def run():
 
         # 7d. Text: bold, italic, alignment, then edit it again.
         pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.PointText})[0]])")
+        dock_show(pg, 'props')
         pg.click('#tBold'); pg.click('#tItalic'); pg.select_option('#pAlign', 'center')
         tstyle = pg.evaluate("(function(t){return [t.fontWeight, t.fontStyle, t.justification]})(evoDraw.sel()[0])")
         check('bold, italic, centre applied', tstyle == ['bold', 'italic', 'center'], tstyle)
@@ -1698,6 +1730,7 @@ def run():
 
         # 7e. Text to curves (approximate: traced rendering of the text).
         pg.evaluate("evoDraw.select([paper.project.getItems({class: paper.PointText})[0]])")
+        dock_show(pg, 'props')
         tb = pg.evaluate("(function(){var b=evoDraw.sel()[0].bounds; return [b.width, b.height]})()")
         pg.click('#tToCurves')
         pg.wait_for_timeout(200)
@@ -1728,6 +1761,7 @@ def run():
             const r = new paper.Raster({source: c.toDataURL('image/png')});
             r.onLoad = () => { r.fitBounds(new paper.Rectangle(0, 0, 150, 150)); evoDraw.select([r]); res(true); };
         })""")
+        dock_show(pg, 'trace')
         pg.select_option('#trPreset', 'color')
         pg.click('#trGo')
         colour_paths = pg.evaluate("paper.project.getItems({class: paper.Path}).filter(function(p){return p.fillColor}).map(function(p){return p.fillColor.toCSS(true)})")
@@ -1749,11 +1783,341 @@ def run():
         run_guides(browser)
         run_guides_shot(browser)
         run_dpr(browser)
+        run_docks(browser)
         browser.close()
 
     failed = [r for r in results if not r[1]]
     print('\n%d passed, %d failed' % (len(results) - len(failed), len(failed)))
     return 1 if failed else 0
+
+
+DOCK1_SHOT = os.path.join(ROOT, 'dock1.png')
+DOCK2_SHOT = os.path.join(ROOT, 'dock2.png')
+
+
+def make_rect(pg, x_mm, y_mm, w_mm, h_mm):
+    """A rectangle with the same data as one drawn with the tool; it becomes the selection."""
+    pg.evaluate("""([x, y, w, h]) => { const k = 96 / 25.4;
+        const r = new paper.Path.Rectangle(new paper.Point(x * k, y * k), new paper.Size(w * k, h * k));
+        r.strokeColor = '#000000'; r.data = {kind: 'rect', radius: 0}; evoDraw.select([r]); }""", [x_mm, y_mm, w_mm, h_mm])
+
+
+def run_docks(browser):
+    """Desktop dockers: default layout, each docker does one action, tabs and close, shortcuts, persistence, canvas width."""
+    ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, accept_downloads=True)
+    pg = ctx.new_page()
+    errors = []
+    pg.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
+    pg.on('console', lambda m: errors.append('console: ' + m.text) if m.type == 'error' else None)
+    pg.goto(HTML)
+    pg.wait_for_timeout(400)
+    pg.evaluate("localStorage.clear()")
+    pg.reload()
+    pg.wait_for_timeout(400)
+
+    def g(sel):
+        return pg.evaluate("(s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }", sel)
+
+    def open_keys():
+        return pg.evaluate("[...new Set([...document.querySelectorAll('#side .dock.dkact')].map(e => e.getAttribute('data-dock')))].sort()")
+
+    def count():
+        return item_count(pg)
+
+    def sel_bounds_mm():
+        return pg.evaluate("(function(){ var b = evoDraw.sel()[0].bounds, k = 25.4 / 96; return [b.left * k, b.top * k, b.width * k, b.height * k]; })()")
+
+    def close_all():
+        for _ in range(20):
+            if not pg.evaluate("document.querySelectorAll('#dkTabs button').length"):
+                break
+            pg.click('#side .dkact .dkx')   # the shown docker's X; the next tab then shows
+
+    # 1. Default: no panel, the canvas takes the room, palette at the edge.
+    check('dockers: none open by default', open_keys() == [] and not pg.evaluate("document.body.classList.contains('dock-open')"), open_keys())
+    check('dockers: the column is hidden at start', not pg.is_visible('#side'))
+    stg, pal, sbv = g('#stage'), g('#pal'), g('#sbV')
+    check('dockers: canvas runs to the scrollbar, which sits against the palette',
+          abs(stg[0] + stg[2] - sbv[0]) < 1 and abs(sbv[0] + sbv[2] - pal[0]) < 1, (stg, sbv, pal))
+    check('dockers: with no docker the canvas reaches 44 px from the right', abs(stg[0] + stg[2] - (1440 - 44)) < 1, stg)
+    menu_items = pg.evaluate("[...document.querySelectorAll('#menubar .mi[data-dock]')].map(b => b.getAttribute('aria-checked'))")
+    check('dockers: Window > Dockers lists nine dockers, none ticked', len(menu_items) == 9 and all(v == 'false' for v in menu_items), menu_items)
+    check('dockers: no new control says Delete or Hapus',
+          pg.evaluate("[...document.querySelectorAll('#secAlign button, #menubar .mi[data-dock], #menubar .mi[data-dock-tx]')].every(b => !/Delete|Hapus/.test(b.textContent))"))
+    pg.evaluate("evoDraw.select([])")
+    make_rect(pg, 20, 20, 60, 40)
+    pg.evaluate("evoDraw.select([])")
+    pg.wait_for_timeout(150)
+    pg.screenshot(path=DOCK1_SHOT)
+    check('dock1.png written at 1440x900', png_size(DOCK1_SHOT) == (1440, 900), png_size(DOCK1_SHOT))
+
+    # Rulers stay exact with a docker open and after it closes (ticks sit on their values, origin on the page corner).
+    ok_h, _ = tick_check(pg, 'h')
+    ok_v, _ = tick_check(pg, 'v')
+    check('dockers: rulers are exact with the column open', ok_h and ok_v, (ok_h, ok_v))
+
+    # 2. Transformations > Position: relative offset with two copies, then undo with Ctrl+Z (shortcut still reaches the canvas).
+    make_rect(pg, 20, 20, 40, 20)
+    dock_show(pg, 'transform', 'pos')
+    side, stg, sbv, pal = g('#side'), g('#stage'), g('#sbV'), g('#pal')
+    check('dockers: Transformations opens as a column between scrollbar and palette',
+          open_keys() == ['transform'] and abs(sbv[0] + sbv[2] - side[0]) < 1 and abs(side[0] + side[2] - pal[0]) < 1 and abs(side[2] - 260) < 1,
+          (side, sbv, pal))
+    check('dockers: canvas stops at the scrollbar when a docker is open', abs(stg[0] + stg[2] - sbv[0]) < 1, (stg, sbv))
+    rul = g('#rulH')
+    check('dockers: ruler and scrollbar follow the narrower canvas', abs(rul[0] + rul[2] - (stg[0] + stg[2])) < 1 and abs(g('#sbH')[0] + g('#sbH')[2] - (stg[0] + stg[2])) < 1, (rul, stg))
+    pg.check('#posRel')
+    pg.fill('#pX', '5')
+    pg.fill('#posCopies', '2')
+    before = count()
+    pg.click('#posApply')
+    check('Position Apply with 2 copies adds two objects', count() == before + 2, (before, count()))
+    lefts = pg.evaluate("evoDraw.sel().map(function(i){return i.bounds.left*25.4/96}).sort(function(a,b){return a-b})")
+    check('copies step by the relative offset (5 mm each)', len(lefts) == 2 and abs(lefts[0] - 25) < 0.05 and abs(lefts[1] - 30) < 0.05, lefts)
+    pg.uncheck('#posRel')
+    pg.keyboard.press('Control+z')
+    check('Ctrl+Z after Apply undoes the copies (focus is not kept in the docker)', count() == before, (before, count()))
+
+    # Guides keep their ruler value on screen when the column opens (they are drawn from the same view).
+    pg.evaluate("evoDraw.S.guides.h = [120 * 96 / 25.4]; evoDraw.refresh();")
+    pg.wait_for_timeout(120)   # the overlay is drawn on the next frame
+    def guide_row():
+        return pg.evaluate("(function(){ var p = paper.view.projectToView(new paper.Point(0, evoDraw.S.guides.h[0])); return p.y; })()")
+    gy0 = guide_row()
+    px0 = guide_pixels(pg, 'h')['row']
+    check('dockers: a guide is drawn where its ruler value is', abs(px0 - gy0) <= 1.5, (px0, gy0))
+    dock_show(pg, 'objects')
+    pg.wait_for_timeout(120)
+    gy1 = guide_row()
+    px1 = guide_pixels(pg, 'h')['row']
+    check('dockers: the guide is still drawn on its ruler value with the column open', abs(px1 - gy1) <= 1.5 and abs(gy1 - gy0) < 1e-6, (px1, gy1, gy0))
+    pg.evaluate("evoDraw.S.guides.h = []; evoDraw.refresh();")
+    dock_show(pg, 'transform', 'pos')
+
+    # 3. Shortcut check: after Apply the arrow keys nudge the selection, not the field.
+    pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}}).pop()])")
+    x0 = sel_bounds_mm()[0]
+    pg.fill('#pX', '3')
+    pg.click('#posApply')
+    x1 = sel_bounds_mm()[0]
+    check('Position Apply moves the object to X 3 mm', abs(x1 - 3) < 0.05, x1)
+    nud = pg.evaluate("evoDraw.S.nudge")
+    pg.keyboard.press('ArrowRight')
+    x2 = sel_bounds_mm()[0]
+    check('after Apply the arrow key nudges the object (docker does not keep the keys)', abs((x2 - x1) - nud * 25.4 / 96) < 0.02, (x1, x2, nud))
+
+    # 4. Rotate: 90 degrees turns a 40 x 20 mm rectangle upright.
+    pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}}).pop()])")
+    dock_show(pg, 'transform', 'rot')
+    pg.fill('#rotBy', '90')
+    pg.click('#btnRotate')
+    w_rot = sel_bounds_mm()[2]
+    check('Rotate Apply turns the 40 x 20 mm object upright (20 mm wide)', abs(w_rot - 20) < 0.05, w_rot)
+
+    # 5. Scale and Mirror: one copy at half size.
+    pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}}).pop()])")
+    dock_show(pg, 'transform', 'scale')
+    w_before = sel_bounds_mm()[2]
+    before = count()
+    pg.fill('#scCopies', '1')
+    pg.fill('#scW', '50')
+    pg.fill('#scH', '50')
+    pg.click('#btnScale')
+    w_copy = sel_bounds_mm()[2]
+    check('Scale with 1 copy adds one object at 50 %', count() == before + 1 and abs(w_copy - 0.5 * w_before) < 0.05, (w_before, w_copy))
+    pg.fill('#scCopies', '0')
+    pg.keyboard.press('Control+z')
+
+    # 6. Size: W = 30 mm with Apply.
+    pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}}).pop()])")
+    dock_show(pg, 'transform', 'size')
+    pg.fill('#pW', '30')
+    pg.click('#szApply')
+    check('Size Apply sets the width to 30 mm', abs(sel_bounds_mm()[2] - 30) < 0.05, sel_bounds_mm()[2])
+    pg.keyboard.press('Control+z')
+
+    # 7. Skew: a horizontal skew changes the width of the box.
+    pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}}).pop()])")
+    dock_show(pg, 'transform', 'skew')
+    w_s0 = sel_bounds_mm()[2]
+    pg.fill('#skX', '20')
+    pg.click('#btnSkew')
+    check('Skew Apply changes the box', abs(sel_bounds_mm()[2] - w_s0) > 0.5, (w_s0, sel_bounds_mm()[2]))
+    pg.keyboard.press('Control+z')
+
+    # 8. Step and Repeat: 2 copies.
+    pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}}).pop()])")
+    dock_show(pg, 'repeat')
+    before = count()
+    pg.fill('#rpN', '2')
+    pg.click('#rpGo')
+    check('Step and Repeat docker adds 2 copies', count() == before + 2, (before, count()))
+    pg.keyboard.press('Control+z')
+
+    # 9. Align and Distribute: two boxes end up with the same left edge.
+    pg.evaluate("""() => { const k = 96 / 25.4;
+        const a = new paper.Path.Rectangle(new paper.Point(60 * k, 80 * k), new paper.Size(20 * k, 10 * k));
+        const b = new paper.Path.Rectangle(new paper.Point(90 * k, 90 * k), new paper.Size(15 * k, 10 * k));
+        a.data = {kind: 'rect', radius: 0}; b.data = {kind: 'rect', radius: 0};
+        evoDraw.select([a, b]); }""")
+    dock_show(pg, 'align')
+    pg.click('#secAlign button[data-act="alignL"]')
+    lefts = pg.evaluate("evoDraw.sel().map(function(i){return Math.round(i.bounds.left*100)})")
+    check('Align Left docker button puts both left edges together', len(set(lefts)) == 1, lefts)
+
+    # 10. Object Manager: adds a layer.
+    dock_show(pg, 'objects')
+    layers_before = pg.evaluate("paper.project.layers.length")
+    pg.click('#lAdd')
+    check('Object Manager adds a layer', pg.evaluate("paper.project.layers.length") == layers_before + 1)
+
+    # 11. Properties: fill, then outline width, both through the docker.
+    pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}}).pop()])")
+    dock_show(pg, 'props')
+    pg.select_option('#boxFill select', 'solid')
+    pg.fill('#boxFill input[type=text]', '#00ff00')
+    pg.press('#boxFill input[type=text]', 'Enter')
+    check('Properties: HEX fill applies', pg.evaluate("evoDraw.sel()[0].fillColor && evoDraw.sel()[0].fillColor.toCSS(true)") == '#00ff00',
+          pg.evaluate("evoDraw.sel()[0].fillColor && evoDraw.sel()[0].fillColor.toCSS(true)"))
+    pg.fill('#pStrokeW', '3')
+    pg.press('#pStrokeW', 'Enter')
+    check('Properties: outline width applies', pg.evaluate("evoDraw.sel()[0].strokeWidth") == 3, pg.evaluate("evoDraw.sel()[0].strokeWidth"))
+
+    # 12. Create Object: a 25 x 15 mm rectangle in the middle of the page.
+    dock_show(pg, 'create')
+    pg.evaluate("evoDraw.select([])")
+    pg.select_option('#cKind', 'rect')
+    pg.fill('#cW', '25')
+    pg.fill('#cH', '15')
+    pg.click('#cMake')
+    check('Create Object makes a 25 mm wide object', abs(sel_bounds_mm()[2] - 25) < 0.05, sel_bounds_mm())
+
+    # 13. Trace Bitmap: a raster becomes vector paths.
+    pg.evaluate("evoDraw.select([])")
+    pg.evaluate("""() => new Promise(res => {
+        const c = document.createElement('canvas'); c.width = 120; c.height = 120;
+        const x = c.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, 120, 120);
+        x.fillStyle = '#000000'; x.beginPath(); x.arc(60, 60, 45, 0, Math.PI * 2); x.fill();
+        const r = new paper.Raster({source: c.toDataURL('image/png')});
+        r.onLoad = () => { r.fitBounds(new paper.Rectangle(0, 0, 120, 120)); r.position = new paper.Point(300, 300); evoDraw.select([r]); res(true); };
+    })""")
+    dock_show(pg, 'trace')
+    pg.click('#trGo')
+    check('Trace Bitmap docker turns the raster into paths',
+          pg.evaluate("paper.project.getItems({class: paper.Raster}).length") == 0 and pg.evaluate("paper.project.getItems({class: paper.Path}).filter(function(p){return p.segments.length > 3}).length") >= 1)
+
+    # 14. Convert to Bitmap: the selected rectangle becomes a raster.
+    pg.evaluate("evoDraw.select([paper.project.getItems({data:{kind:'rect'}}).pop()])")
+    dock_show(pg, 'convert')
+    pg.click('#bmGo')
+    pg.wait_for_function("paper.project.getItems({class: paper.Raster}).length > 0", timeout=5000)
+    check('Convert to Bitmap docker adds a raster', pg.evaluate("paper.project.getItems({class: paper.Raster}).length") >= 1)
+
+    # 15. Page Setup: landscape, then units in centimetres.
+    dock_show(pg, 'page')
+    pg.click('#pgLandscape')
+    check('Page Setup: Mendatar makes the page landscape', pg.evaluate("evoDraw.S.pageW > evoDraw.S.pageH"))
+    pg.click('#pgPortrait')
+    pg.select_option('#pgUnit', 'cm')
+    check('Page Setup: units change for the whole program', pg.evaluate("evoDraw.S.units") == 'cm' and pg.evaluate("document.getElementById('unitSel').value") == 'cm')
+    pg.select_option('#pgUnit', 'mm')
+
+    # 16. Tabs and close: several dockers are tabs in one column; closing the shown one shows another.
+    close_all()
+    check('dockers: closing every docker hides the column and widens the canvas',
+          not pg.is_visible('#side') and abs(g('#stage')[0] + g('#stage')[2] - (1440 - 44)) < 1)
+    ok_h, _ = tick_check(pg, 'h')
+    ok_v, _ = tick_check(pg, 'v')
+    check('dockers: rulers are exact again after the column closes', ok_h and ok_v, (ok_h, ok_v))
+    dock_show(pg, 'objects')
+    dock_show(pg, 'page')
+    tabs = pg.evaluate("[...document.querySelectorAll('#dkTabs button')].map(b => b.textContent)")
+    check('dockers: two open dockers are two tabs', tabs == ['Object Manager', 'Page Setup'], tabs)
+    check('dockers: only the active tab is shown', pg.is_visible('#secPage') and not pg.is_visible('#secLayers'))
+    pg.click('#dkTabs button:text-is("Object Manager")')
+    check('dockers: clicking a tab shows that docker', pg.is_visible('#secLayers') and not pg.is_visible('#secPage'))
+    pg.click('#secLayers > .dkh .dkx')
+    check('dockers: the X closes the shown docker and the next tab is shown',
+          open_keys() == ['page'] and pg.is_visible('#secPage') and pg.evaluate("document.querySelectorAll('#dkTabs button').length") == 1, open_keys())
+    pg.click('#secPage > .dkh .dkx')
+    check('dockers: closing the last docker hides the column', open_keys() == [] and not pg.is_visible('#side'))
+
+    # 17. Shortcuts open dockers (Alt+F7 to Alt+F10 pick the Transformations sub-tab).
+    pg.keyboard.press('Alt+F9')
+    check('Alt+F9 opens Transformations on Scale and Mirror', open_keys() == ['transform'] and pg.is_visible('#btnMirH'))
+    pg.keyboard.press('Alt+F10')
+    check('Alt+F10 shows the Size sub-tab', pg.is_visible('#pW') and not pg.is_visible('#btnMirH'))
+    before = count()
+    pg.keyboard.press('Control+Shift+D')
+    check('Ctrl+Shift+D opens Step and Repeat, and makes no copies', 'repeat' in open_keys() and count() == before, (before, count()))
+    pg.keyboard.press('Alt+Enter')
+    check('Alt+Enter opens Properties', 'props' in open_keys(), open_keys())
+    pg.keyboard.press('Alt+F7')
+    check('Alt+F7 shows the Position sub-tab', pg.is_visible('#posApply') and not pg.is_visible('#pW'))
+
+    # 18. Window menu: checkmarks follow the dockers, and clicking an item toggles one.
+    pg.click('#topbar .menu > .mtitle:text-is("Window")')
+    pg.hover('#menubar .menu.open > .dd > .sub > .subt')
+    check('Window > Dockers ticks an open docker', pg.get_attribute('#menubar .menu.open .sub.open .mi[data-dock="props"]', 'aria-checked') == 'true')
+    pg.click('#menubar .menu.open .sub.open .mi[data-dock="props"]')
+    check('Window > Dockers unticks it when clicked again', not pg.is_visible('#secFill') and pg.get_attribute('#topbar [data-dock="props"]', 'aria-checked') == 'false')
+
+    # 19. Status bar: double-click the fill indicator opens Properties.
+    pg.evaluate("evoDraw.select([])")
+    pg.dblclick('#indFill')
+    check('double-clicking the Fill indicator opens Properties', 'props' in open_keys(), open_keys())
+
+    # 20. Canvas width change: the view centre stays, and a click on an object lands on it.
+    pg.evaluate("evoDraw.select([])")
+    close_all()
+    c0 = pg.evaluate("[paper.view.center.x, paper.view.center.y]")
+    dock_show(pg, 'transform', 'pos')
+    c1 = pg.evaluate("[paper.view.center.x, paper.view.center.y]")
+    check('opening a docker keeps the view centre', abs(c0[0] - c1[0]) < 1e-6 and abs(c0[1] - c1[1]) < 1e-6, (c0, c1))
+    make_rect(pg, 150, 120, 30, 20)
+    pg.evaluate("evoDraw.select([])")
+    click(pg, *pick_page_point(pg, 165, 130))
+    picked = pg.evaluate("evoDraw.sel().map(function(i){return i.data && i.data.kind})")
+    check('after the canvas narrows, a click selects the object under the pointer', picked == ['rect'], picked)
+    pg.keyboard.press('Escape')
+    pg.evaluate("evoDraw.select([])")
+    close_all()
+    c2 = pg.evaluate("[paper.view.center.x, paper.view.center.y]")
+    check('closing it keeps the view centre too', abs(c2[0] - c0[0]) < 1e-6 and abs(c2[1] - c0[1]) < 1e-6, (c0, c2))
+
+    # 21. Persistence: open state, the active tab and the sub-tab survive a reload.
+    dock_show(pg, 'objects')
+    dock_show(pg, 'transform', 'size')
+    pg.keyboard.press('Alt+F7')
+    saved = pg.evaluate("localStorage.getItem('evodraw.dockers')")
+    pg.reload()
+    pg.wait_for_timeout(400)
+    check('dockers: open dockers and the active tab are saved', saved is not None and '"transform"' in saved and '"objects"' in saved, saved)
+    tabs = pg.evaluate("[...document.querySelectorAll('#dkTabs button')].map(b => b.textContent)")
+    check('dockers: both are open again after a reload, Transformations shown', tabs == ['Object Manager', 'Transformations'] and open_keys() == ['transform'], (tabs, open_keys()))
+    check('dockers: the active tab and the Position sub-tab are remembered',
+          pg.is_visible('#posApply') and pg.evaluate("[...document.querySelectorAll('#txTabs button[aria-selected=true]')].map(b=>b.textContent)") == ['Position'])
+    # Unreadable saved state is ignored, not an error.
+    pg.evaluate("localStorage.setItem('evodraw.dockers', '{not json')")
+    pg.reload()
+    pg.wait_for_timeout(400)
+    check('dockers: an unreadable saved state starts with none open', open_keys() == [] and not pg.is_visible('#side'), open_keys())
+
+    # 22. Screenshot: Transformations and Object Manager open (as tabs).
+    pg.evaluate("localStorage.clear()")
+    pg.reload()
+    pg.wait_for_timeout(400)
+    make_rect(pg, 30, 30, 60, 40)
+    pg.evaluate("evoDraw.select([])")
+    dock_show(pg, 'objects')
+    dock_show(pg, 'transform', 'pos')
+    pg.click('#dkTabs button:text-is("Transformations")')
+    pg.wait_for_timeout(150)
+    pg.screenshot(path=DOCK2_SHOT)
+    check('dock2.png written at 1440x900', png_size(DOCK2_SHOT) == (1440, 900), png_size(DOCK2_SHOT))
+
+    check('dockers: no console or page errors', not errors, errors[:5])
+    ctx.close()
 
 
 if __name__ == '__main__':
