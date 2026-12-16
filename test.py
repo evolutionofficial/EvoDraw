@@ -3,7 +3,10 @@
 
 Fails on any console error or page error. Writes shot.png in the project root.
 """
+import json
+import math
 import os
+import re
 import sys
 import tempfile
 
@@ -871,6 +874,553 @@ def run_phone_menus(browser):
     ctx.close()
 
 
+GUIDES_SHOT = os.path.join(ROOT, 'guides.png')
+TICK_ROW = 19          # CSS row/column inside every tick class (minor ticks reach 4 px in from the edge)
+
+TICK_JS = """(axis) => {
+    const dpr = window.devicePixelRatio || 1, v = paper.view, o = evoDraw.S.origin;
+    const info = evoDraw.rulerInfo(), U = evoDraw.unitPx(), m = info.m;
+    const h = axis === 'h';
+    const cv = document.getElementById(h ? 'rulH' : 'rulV'), ctx = cv.getContext('2d');
+    const line = h ? ctx.getImageData(0, Math.floor(%d * dpr), cv.width, 1).data
+                   : ctx.getImageData(Math.floor(%d * dpr), 0, 1, cv.height).data;
+    const n = h ? cv.width : cv.height, found = new Set();
+    for (let i = 0; i < n; i++) if (line[i * 4 + 3] > 0) found.add(i);
+    const size = h ? cv.clientWidth : cv.clientHeight, exp = new Set();
+    const b = v.bounds, lo = h ? b.left : b.top, hi = h ? b.right : b.bottom, org = h ? o.x : o.y;
+    for (let k = Math.floor((lo - org) / (m * U)) - 2; k <= Math.ceil((hi - org) / (m * U)) + 2; k++) {
+        const p = new paper.Point(h ? org + k * m * U : 0, h ? 0 : org + k * m * U);
+        const s = h ? v.projectToView(p).x : v.projectToView(p).y;
+        if (s < 0 || s > size) continue;
+        exp.add(Math.floor(s * dpr));
+    }
+    return { missing: [...exp].filter(c => !found.has(c)), extra: [...found].filter(c => !exp.has(c)), n: exp.size };
+}""" % (TICK_ROW, TICK_ROW)
+
+
+def tick_check(pg, axis):
+    frame(pg)
+    r = pg.evaluate(TICK_JS, axis)
+    return (not r['missing'] and not r['extra'] and r['n'] > 2), r
+
+
+def new_doc(browser, dpr=1.0, w=1440, h=900, accept=True):
+    """A fresh document at the given size: no objects, no guides, page fitted."""
+    ctx = browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=dpr, accept_downloads=accept)
+    pg = ctx.new_page()
+    errors = []
+    pg.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
+    pg.on('console', lambda m: errors.append('console: ' + m.text) if m.type == 'error' else None)
+    pg.goto(HTML)
+    pg.wait_for_timeout(300)
+    pg.evaluate("localStorage.clear()")
+    pg.reload()
+    pg.wait_for_timeout(400)
+    pg.evaluate("""() => { paper.project.activeLayer.removeChildren(); evoDraw.select([]);
+        evoDraw.S.guides = {h: [], v: []}; evoDraw.S.origin = {x: 0, y: 0}; evoDraw.S.undo.length = 0; evoDraw.S.redo.length = 0; }""")
+    pg.wait_for_timeout(100)
+    return ctx, pg, errors
+
+
+def proj_client(pg, x, y):
+    """Client (window) coordinates of a document point, in CSS px."""
+    return pg.evaluate("""([x, y]) => { const rc = document.getElementById('stage').getBoundingClientRect();
+        const p = paper.view.projectToView(new paper.Point(x, y)); return [rc.left + p.x, rc.top + p.y]; }""", [x, y])
+
+
+def zoom_now(pg):
+    return pg.evaluate("paper.view.zoom")
+
+
+def add_box(pg, x, y, w, h, colour='#4d8bff'):
+    return pg.evaluate("""([x, y, w, h, c]) => { const r = new paper.Path.Rectangle(new paper.Point(x, y), new paper.Size(w, h));
+        r.fillColor = c; evoDraw.select([]); return r.index; }""", [x, y, w, h, colour])
+
+
+def guide_pixels(pg, dir):
+    """Overlay pixels along the first guide of one direction, on the best row or column near it."""
+    return pg.evaluate("""(dir) => {
+        const ov = document.getElementById('ov'), dpr = window.devicePixelRatio || 1, ctx = ov.getContext('2d');
+        const isH = dir === 'h', g = evoDraw.S.guides[dir];
+        if (!g.length) return null;
+        const vp = isH ? paper.view.projectToView(new paper.Point(0, g[0])) : paper.view.projectToView(new paper.Point(g[0], 0));
+        const c = Math.floor((isH ? vp.y : vp.x) * dpr);
+        let best = null;
+        for (let k = c - 3; k <= c + 3; k++) {
+            if (k < 0) continue;
+            const d = isH ? ctx.getImageData(0, k, ov.width, 1).data : ctx.getImageData(k, 0, 1, ov.height).data;
+            const n = d.length / 4; let blue = 0, red = 0, trans = 0, prev = false, first = -1, last = -1;
+            for (let i = 0; i < n; i++) {
+                const r = d[i * 4], gg = d[i * 4 + 1], b = d[i * 4 + 2], a = d[i * 4 + 3];
+                if (a > 200 && b > 200 && r < 120 && gg > 100 && gg < 160) { blue++; if (first < 0) first = i; last = i; }
+                if (a > 200 && r > 200 && gg < 90) red++;
+                const on = a > 0; if (on !== prev) trans++; prev = on;
+            }
+            if (!best || blue + red > best.blue + best.red) best = { row: k, blue, red, trans, first, last, n };
+        }
+        return best;
+    }""", dir)
+
+
+def ruler_rects(pg):
+    """Client boxes of the top ruler, left ruler and corner box, as [x, y, w, h]."""
+    return pg.evaluate("""() => ['rulH', 'rulV', 'rulCorner'].map(function (id) {
+        const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })""")
+
+
+def drag_guide_ruler(pg, dir, to_x, to_y):
+    """Drag a new guide off its ruler: top ruler gives a horizontal guide, left ruler a vertical one."""
+    rh, rv, _ = ruler_rects(pg)
+    if dir == 'h':
+        drag(pg, rh[0] + 300, rh[1] + 11, to_x, to_y)
+    else:
+        drag(pg, rv[0] + 6, rv[1] + 200, to_x, to_y)
+
+
+def set_view(pg, z, cx=None, cy=None):
+    """Set zoom and centre the way the app does (refresh rulers, page and scrollbars)."""
+    pg.evaluate("""([z, cx, cy]) => { paper.view.zoom = z; if (cx !== null) paper.view.center = new paper.Point(cx, cy);
+        evoDraw.refresh(); }""", [z, cx, cy])
+    pg.wait_for_timeout(40)
+
+
+def sdrag(pg, *a):
+    """A drag after a pause: presses on the same item within 400 ms count as a double click in the app."""
+    pg.wait_for_timeout(450)
+    drag(pg, *a)
+
+
+def sclick(pg, x, y):
+    pg.wait_for_timeout(450)
+    pg.mouse.click(x, y)
+
+
+def run_rulers(browser):
+    """Rulers: size, exact ticks, nice steps, labels, cursor marks, corner origin, at 1440x900 dpr 1."""
+    ctx, pg, errors = new_doc(browser)
+    rh = pg.evaluate("(() => { const r = document.getElementById('rulH').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+    rv = pg.evaluate("(() => { const r = document.getElementById('rulV').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+    corner = pg.evaluate("(() => { const r = document.getElementById('rulCorner').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+    check('rulers: 22 px thick', abs(rh[3] - 22) < 0.5 and abs(rv[2] - 22) < 0.5, (rh, rv))
+    check('rulers: corner box 22 x 22 at the ruler crossing', abs(corner[2] - 22) < 0.5 and abs(corner[3] - 22) < 0.5 and abs(corner[0] - rv[0]) < 0.5 and abs(corner[1] - rh[1]) < 0.5, corner)
+
+    ok, r = tick_check(pg, 'h')
+    check('rulers: horizontal ticks sit exactly on their values (fit)', ok, r)
+    ok, r = tick_check(pg, 'v')
+    check('rulers: vertical ticks sit exactly on their values (fit)', ok, r)
+
+    # Labels are dark, 11 px monospace (tabular digits).
+    font_ok = pg.evaluate("document.getElementById('rulH').getContext('2d').font.indexOf('monospace') >= 0 && document.getElementById('rulH').getContext('2d').font.indexOf('11px') >= 0")
+    check('rulers: labels are 11 px monospace', font_ok)
+    dark = pg.evaluate("""() => { const cv = document.getElementById('rulH'), dpr = window.devicePixelRatio || 1;
+        const d = cv.getContext('2d').getImageData(0, 0, cv.width, Math.floor(10 * dpr)).data; let n = 0, worst = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0) { n++; worst = Math.max(worst, d[i] + d[i + 1] + d[i + 2]); }
+        return [n, worst]; }""")
+    check('rulers: label pixels are dark on a light ruler', dark[0] > 50 and dark[1] < 3 * 120, dark)
+
+    # Nice steps: label spacing at least 56 px, never more than about 2.6 times that.
+    for z, unit in [(0.25, 'mm'), (1, 'mm'), (4, 'mm'), (16, 'mm'), (64, 'mm'), (1, 'in'), (1, 'px'), (1, 'cm')]:
+        pg.evaluate("(u) => { evoDraw.S.units = u; }", unit)
+        pg.evaluate("(z) => { paper.view.zoom = z; }", z)
+        info = pg.evaluate("evoDraw.rulerInfo()")
+        spacing = info['L'] * z * pg.evaluate("evoDraw.unitPx()")
+        check('rulers: label step %s at %g%%: %.0f px apart' % (unit, z * 100, spacing), 56 <= spacing < 56 * 2.6, info)
+    pg.evaluate("(u) => { evoDraw.S.units = u; }", 'mm')
+    pg.evaluate("paper.view.zoom = 64")
+    label_fine = pg.evaluate("evoDraw.rulerLabel(0.5)")
+    check('rulers: very zoomed in, steps go finer than 1 mm with decimal labels', pg.evaluate("evoDraw.rulerInfo().L") < 1 and '.' in label_fine, label_fine)
+    set_view(pg, 1)
+    pg.evaluate("(u) => { evoDraw.S.units = u; }", 'mm')
+    check('rulers: graduations reach 1 mm at 100%', pg.evaluate("evoDraw.rulerInfo().m") <= 1.0001, pg.evaluate("evoDraw.rulerInfo()"))
+
+    pg.evaluate("(u) => { evoDraw.S.units = u; }", 'in')
+    pg.evaluate("evoDraw.select([])")
+    set_view(pg, 4)
+    frac = pg.evaluate("evoDraw.rulerInfo()")
+    check('rulers: inch steps use halves, quarters and eighths', frac['m'] in (1 / 8, 1 / 16, 1 / 4, 1 / 2) or frac['m'] * 96 * 4 < 1, frac)
+    ok, r = tick_check(pg, 'h')
+    check('rulers: inch ticks exact at 400%', ok, r)
+    pg.evaluate("(u) => { evoDraw.S.units = u; }", 'mm')
+    pg.evaluate("paper.view.zoom = 1")
+
+    # Zoom and pan keep ticks on their values; the origin tick follows the page corner.
+    set_view(pg, 4, 312, 97)
+    pg.evaluate("evoDraw.select([])")
+    pg.wait_for_timeout(120)
+    ok, r = tick_check(pg, 'h')
+    check('rulers: ticks exact after zoom and pan (h)', ok, r)
+    ok, r = tick_check(pg, 'v')
+    check('rulers: ticks exact after zoom and pan (v)', ok, r)
+
+    # Cursor marks follow the pointer on both rulers and hide when it leaves the stage.
+    set_view(pg, 1, 397, 561.5)
+    pg.evaluate("evoDraw.select([])"); pg.wait_for_timeout(60)
+    pg.mouse.move(640, 430)
+    pg.wait_for_timeout(80)
+    mh = pg.evaluate("(() => { const e = document.getElementById('rulMarkH'); const r = e.getBoundingClientRect(); return [e.hidden, r.left + r.width / 2]; })()")
+    mv = pg.evaluate("(() => { const e = document.getElementById('rulMarkV'); const r = e.getBoundingClientRect(); return [e.hidden, r.top + r.height / 2]; })()")
+    check('rulers: cursor marks follow the pointer', (not mh[0]) and abs(mh[1] - 640) < 2 and (not mv[0]) and abs(mv[1] - 430) < 2, (mh, mv))
+    pg.mouse.move(640, 880)
+    pg.evaluate("document.getElementById('stage').dispatchEvent(new PointerEvent('pointerleave'))")
+    pg.wait_for_timeout(60)
+    hid = pg.evaluate("document.getElementById('rulMarkH').hidden && document.getElementById('rulMarkV').hidden")
+    check('rulers: cursor marks hide when the pointer leaves the stage', hid)
+
+    # Corner box: drag moves the origin, double click puts it back on the page corner.
+    before_tick = pg.evaluate("evoDraw.S.origin")
+    rh, rv, cb = ruler_rects(pg)
+    sdrag(pg, cb[0] + 11, cb[1] + 11, 420, 330)
+    moved = pg.evaluate("evoDraw.S.origin")
+    tgt = pg.evaluate("(() => { const rc = document.getElementById('stage').getBoundingClientRect(); const p = paper.view.viewToProject(new paper.Point(420 - rc.left, 330 - rc.top)); return [p.x, p.y]; })()")
+    check('rulers: corner drag moves the ruler origin', before_tick == {'x': 0, 'y': 0} and abs(moved['x'] - tgt[0]) < 0.6 and abs(moved['y'] - tgt[1]) < 0.6, (moved, tgt))
+    ok, r = tick_check(pg, 'h')
+    check('rulers: ticks follow the moved origin', ok, r)
+    pg.mouse.dblclick(cb[0] + 11, cb[1] + 11)
+    pg.wait_for_timeout(60)
+    check('rulers: double click on the corner resets the origin', pg.evaluate("evoDraw.S.origin") == {'x': 0, 'y': 0}, pg.evaluate("evoDraw.S.origin"))
+    pg.keyboard.press('Control+z')
+    pg.wait_for_timeout(40)
+    check('rulers: origin change is undoable', abs(pg.evaluate("evoDraw.S.origin.x") - moved['x']) < 0.01, pg.evaluate("evoDraw.S.origin"))
+
+    check('rulers: no console or page errors', not errors, errors[:5])
+    ctx.close()
+
+
+def run_guides(browser):
+    """Guides: creating, moving, selecting, deleting, snapping, persistence and menus, with real mouse drags."""
+    ctx, pg, errors = new_doc(browser, accept=True)
+    base_items = pg.evaluate("evoDraw.S.guides.h.length + evoDraw.S.guides.v.length")
+    check('guides: none at the start', base_items == 0)
+
+    # Create by drag from the top ruler (horizontal) and the left ruler (vertical).
+    p_top = pg.evaluate("(() => { const rc = document.getElementById('stage').getBoundingClientRect(); return rc.top; })()")
+    drag_guide_ruler(pg, 'h', 500, 300)
+    pg.wait_for_timeout(40)
+    hs = pg.evaluate("evoDraw.S.guides.h")
+    target_y = pg.evaluate("(() => { const p = paper.view.viewToProject(new paper.Point(0, 300 - document.getElementById('stage').getBoundingClientRect().top)); return p.y; })()")
+    check('guides: drag from the top ruler makes a horizontal guide under the pointer', len(hs) == 1 and abs(hs[0] - target_y) < 0.6, (hs, target_y))
+    drag_guide_ruler(pg, 'v', 620, 520)
+    pg.wait_for_timeout(40)
+    vs = pg.evaluate("evoDraw.S.guides.v")
+    target_x = pg.evaluate("(() => { const rc = document.getElementById('stage').getBoundingClientRect(); return paper.view.viewToProject(new paper.Point(620 - rc.left, 0)).x; })()")
+    check('guides: drag from the left ruler makes a vertical guide under the pointer', len(vs) == 1 and abs(vs[0] - target_x) < 0.6, (vs, target_x))
+
+    # Dropping a new guide back on its ruler creates nothing.
+    rh = ruler_rects(pg)[0]
+    sdrag(pg, rh[0] + 300, rh[1] + 11, rh[0] + 300, rh[1] + 8)
+    pg.wait_for_timeout(40)
+    check('guides: dropping a new guide on the ruler creates none', len(pg.evaluate("evoDraw.S.guides.h")) == 1)
+
+    # Look: dashed blue 1 CSS px, spanning the whole stage.
+    gp = guide_pixels(pg, 'h')
+    check('guides: drawn dashed (many on/off runs) in blue', gp and gp['blue'] > 100 and gp['trans'] >= 40, gp)
+    check('guides: span the whole stage (both edges)', gp and gp['first'] < 20 and gp['last'] > gp['n'] - 20, gp)
+    gv = guide_pixels(pg, 'v')
+    check('guides: vertical guide is blue and dashed too', gv and gv['blue'] > 100 and gv['trans'] >= 40, gv)
+
+    # Hover: a guide under the pointer shows the resize cursor for its direction.
+    hy = pg.evaluate("(() => { const rc = document.getElementById('stage').getBoundingClientRect(); const p = paper.view.projectToView(new paper.Point(0, evoDraw.S.guides.h[0])); return rc.top + p.y; })()")
+    pg.mouse.move(800, hy)
+    pg.wait_for_timeout(40)
+    cur = pg.evaluate("getComputedStyle(document.getElementById('stage')).cursor")
+    check('guides: hovering a horizontal guide shows the resize cursor', cur == 'ns-resize', cur)
+    pg.mouse.move(800, hy + 80)
+    pg.wait_for_timeout(40)
+    check('guides: cursor is normal away from a guide', pg.evaluate("getComputedStyle(document.getElementById('stage')).cursor") != 'ns-resize')
+
+    # Click selects (red), drag moves, drag back onto the ruler deletes, Delete removes.
+    sclick(pg, 800, hy)
+    pg.wait_for_timeout(40)
+    red = guide_pixels(pg, 'h')
+    check('guides: a click selects the guide and draws it red', pg.evaluate("evoDraw.S.guideSel") is not None and red and red['red'] > 100, red)
+    cy0 = pg.evaluate("evoDraw.S.guides.h[0]")
+    sdrag(pg, 800, hy, 800, hy + 60)
+    pg.wait_for_timeout(40)
+    cy1 = pg.evaluate("evoDraw.S.guides.h[0]")
+    z = zoom_now(pg)
+    check('guides: dragging moves the guide by the pointer distance', abs((cy1 - cy0) - 60 / z) < 0.6, (cy0, cy1, 60 / z))
+
+    # Tooltip shows the value in the current unit while dragging, hidden after release.
+    pg.wait_for_timeout(450)
+    pg.mouse.move(800, hy + 60)
+    pg.mouse.down()
+    pg.mouse.move(800, hy + 90, steps=5)
+    tip = pg.evaluate("(() => { const t = document.getElementById('guideTip'); return [t.hidden, t.textContent]; })()")
+    pg.mouse.up()
+    tip_after = pg.evaluate("document.getElementById('guideTip').hidden")
+    check('guides: a value tooltip in the current unit shows while dragging', (not tip[0]) and tip[1].startswith('Y ') and ' mm' in tip[1] and tip_after, tip)
+
+    # Drag the guide back onto the top ruler: it is removed.
+    n_before = len(pg.evaluate("evoDraw.S.guides.h"))
+    cur_y = pg.evaluate("(() => { const rc = document.getElementById('stage').getBoundingClientRect(); const p = paper.view.projectToView(new paper.Point(0, evoDraw.S.guides.h[0])); return rc.top + p.y; })()")
+    sdrag(pg, 800, cur_y, 800, ruler_rects(pg)[0][1] + 9)
+    pg.wait_for_timeout(40)
+    check('guides: dragging a guide back onto its ruler removes it', len(pg.evaluate("evoDraw.S.guides.h")) == n_before - 1)
+
+    # Recreate, select and press Delete.
+    drag_guide_ruler(pg, 'h', 500, 300)
+    pg.wait_for_timeout(40)
+    hy = pg.evaluate("(() => { const rc = document.getElementById('stage').getBoundingClientRect(); const p = paper.view.projectToView(new paper.Point(0, evoDraw.S.guides.h[0])); return rc.top + p.y; })()")
+    sclick(pg, 800, hy)
+    pg.keyboard.press('Delete')
+    pg.wait_for_timeout(40)
+    check('guides: Delete removes the selected guide', len(pg.evaluate("evoDraw.S.guides.h")) == 0)
+
+    # Double click opens the exact-position dialog; OK moves the guide to that value in mm.
+    drag_guide_ruler(pg, 'v', 600, 500)
+    pg.wait_for_timeout(40)
+    vx = pg.evaluate("(() => { const rc = document.getElementById('stage').getBoundingClientRect(); const p = paper.view.projectToView(new paper.Point(evoDraw.S.guides.v[0], 0)); return rc.left + p.x; })()")
+    pg.mouse.click(vx, 500)
+    pg.mouse.click(vx, 500)
+    pg.wait_for_timeout(80)
+    check('guides: double click opens the exact position dialog', pg.evaluate("!document.getElementById('gdDlg').hidden"))
+    pg.fill('#gdPos', '30')
+    pg.press('#gdPos', 'Enter')
+    pg.wait_for_timeout(40)
+    check('guides: exact position in mm is applied', abs(pg.evaluate("evoDraw.S.guides.v[0]") - 30 * 96 / 25.4) < 0.01, pg.evaluate("evoDraw.S.guides.v"))
+    check('guides: dialog closes after Enter', pg.evaluate("document.getElementById('gdDlg').hidden"))
+
+    # Undo and redo.
+    pg.keyboard.press('Control+z')
+    pg.wait_for_timeout(30)
+    check('guides: moving a guide is undoable', abs(pg.evaluate("evoDraw.S.guides.v[0]") - target_x) < 0.6, (pg.evaluate("evoDraw.S.guides.v"), target_x))
+    # The document already had one vertical guide (created at the start), so undoing this creation leaves one.
+    pg.keyboard.press('Control+z')
+    pg.wait_for_timeout(30)
+    check('guides: creating a guide is undoable', pg.evaluate("evoDraw.S.guides.v.length") == 1, pg.evaluate("evoDraw.S.guides.v"))
+    pg.keyboard.press('Control+Shift+z')
+    pg.wait_for_timeout(30)
+    check('guides: redo brings the guide back', pg.evaluate("evoDraw.S.guides.v.length") == 2, pg.evaluate("evoDraw.S.guides.v"))
+
+    # Objects take priority over a guide under them.
+    add_box(pg, 480, 280, 120, 60)
+    pg.evaluate("evoDraw.S.guides.h = [310]; evoDraw.S.guides.v = []; evoDraw.S.guideSel = null; paper.view.update();")
+    pg.evaluate("evoDraw.select([])")
+    obj_x, obj_y = proj_client(pg, 540, 310)
+    pg.mouse.move(obj_x, obj_y)
+    pg.wait_for_timeout(30)
+    check('guides: over an object on a guide there is no resize cursor', pg.evaluate("getComputedStyle(document.getElementById('stage')).cursor") != 'ns-resize')
+    sdrag(pg, obj_x, obj_y, obj_x + 50, obj_y)
+    pg.wait_for_timeout(30)
+    check('guides: dragging an object over a guide moves the object, not the guide',
+          pg.evaluate("evoDraw.S.guides.h[0]") == 310 and pg.evaluate("paper.project.activeLayer.children[paper.project.activeLayer.children.length-1].bounds.left") > 500,
+          pg.evaluate("evoDraw.S.guides.h"))
+
+    # Guides are never objects: export, select all, layers, bounds and zoom to all are unaffected.
+    pg.evaluate("evoDraw.S.guides.h = [310, 400]; evoDraw.S.guides.v = [50]")
+    items_with = pg.evaluate("paper.project.layers.reduce(function(n,l){return n+l.children.length},0)")
+    check('guides: no guide objects in the layers', items_with == 1, items_with)
+    pg.evaluate("evoDraw.select([])")
+    menu_pick(pg, 'Edit', 'Select All')
+    check('guides: Select All selects objects only', len(pg.evaluate("evoDraw.sel()")) == items_with, pg.evaluate("evoDraw.sel().length"))
+    pg.evaluate("evoDraw.select([])")
+    zoom_a = pg.evaluate("paper.view.zoom")
+    menu_pick(pg, 'View', 'Zoom to All')
+    zoom_b = pg.evaluate("paper.view.zoom")
+    pg.evaluate("evoDraw.S.guides.h.push(90000)")
+    menu_pick(pg, 'View', 'Zoom to All')
+    zoom_c = pg.evaluate("paper.view.zoom")
+    check('guides: Zoom to All ignores guides', abs(zoom_b - zoom_c) < 1e-9, (zoom_b, zoom_c, zoom_a))
+    pg.evaluate("evoDraw.S.guides.h.pop()")
+    svg_path = export_file(pg, 'SVG', 'page', 'guides-check.svg')
+    svg = open(svg_path, encoding='utf-8').read()
+    check('guides: SVG export has no guide lines or guide colour', '#2f80ff' not in svg.lower() and not re.search(r'stroke-dasharray="\d', svg),
+          re.findall(r'.{0,40}(?:#2f80ff|stroke-dasharray="\d).{0,20}', svg, flags=re.I)[:3])
+
+    # Show, lock and clear from the View menu.
+    menu_pick(pg, 'View', 'Guides')
+    pg.wait_for_timeout(40)
+    check('guides: View > Guides hides the guides', pg.evaluate("evoDraw.S.showGuides") is False and guide_pixels(pg, 'h')['blue'] == 0)
+    menu_pick(pg, 'View', 'Guides')
+    pg.wait_for_timeout(40)
+    snapchk = pg.evaluate("document.querySelector('#menubar [data-tog=snapGuides]').getAttribute('aria-checked')")
+    check('guides: Snap to Guides is on by default', snapchk == 'true', snapchk)
+    menu_pick(pg, 'View', 'Lock Guides')
+    pg.evaluate("evoDraw.S.guides.h = [310]")
+    lk_x, lk_y = proj_client(pg, 20, 310)
+    sdrag(pg, 800, proj_client(pg, 0, 310)[1], 800, proj_client(pg, 0, 340)[1])
+    pg.wait_for_timeout(30)
+    check('guides: a locked guide cannot be moved', pg.evaluate("evoDraw.S.guides.h[0]") == 310)
+    menu_pick(pg, 'View', 'Lock Guides')
+    menu_pick(pg, 'View', 'Clear Guides')
+    pg.wait_for_timeout(30)
+    check('guides: Clear Guides removes all guides', pg.evaluate("evoDraw.S.guides.h.length + evoDraw.S.guides.v.length") == 0)
+    pg.keyboard.press('Control+z')
+    pg.wait_for_timeout(30)
+    check('guides: Clear Guides is undoable', pg.evaluate("evoDraw.S.guides.h.length + evoDraw.S.guides.v.length") > 0)
+
+    # Snapping: an object edge within 6 screen px snaps to a guide; beyond that it does not.
+    pg.evaluate("evoDraw.S.guides = {h: [], v: [300]}; evoDraw.S.guideSel = null; paper.view.update()")
+    pg.evaluate("paper.project.activeLayer.removeChildren()")
+    add_box(pg, 200, 500, 80, 60)
+    set_view(pg, 1, 400, 500)
+    pg.evaluate("evoDraw.select([])")
+    z = zoom_now(pg)
+    cx_, cy_ = proj_client(pg, 240, 530)
+    sdrag(pg, cx_, cy_, cx_ + (300 + 3 / z - 280) * z, cy_)
+    pg.wait_for_timeout(30)
+    bl = pg.evaluate("paper.project.activeLayer.lastChild.bounds.right")
+    check('snap: object right edge within 6 px snaps exactly onto a guide', abs(bl - 300) < 0.01, bl)
+    cx_, cy_ = proj_client(pg, 240, 530)
+    pg.evaluate("evoDraw.select([])")
+    sdrag(pg, cx_, cy_, cx_ - (300 + 3 / z - 280) * z, cy_)   # back to the left
+    pg.evaluate("paper.project.activeLayer.lastChild.position = new paper.Point(240, 530)")
+    cx_, cy_ = proj_client(pg, 240, 530)
+    sdrag(pg, cx_, cy_, cx_ + (300 + 9 / z - 280) * z, cy_)
+    pg.wait_for_timeout(30)
+    bl2 = pg.evaluate("paper.project.activeLayer.lastChild.bounds.right")
+    check('snap: 9 px away does not snap', abs(bl2 - (300 + 9 / z)) < 0.05, (bl2, 300 + 9 / z))
+
+    # Centre snapping on move.
+    pg.evaluate("paper.project.activeLayer.lastChild.position = new paper.Point(240, 530)")
+    cx_, cy_ = proj_client(pg, 240, 530)
+    sdrag(pg, cx_, cy_, cx_ + (300 - 240 + 2 / z) * z, cy_)
+    pg.wait_for_timeout(30)
+    cen = pg.evaluate("paper.project.activeLayer.lastChild.bounds.center.x")
+    check('snap: object centre snaps onto a guide', abs(cen - 300) < 0.01, cen)
+
+    # Resize: the moving edge snaps.
+    pg.evaluate("paper.project.activeLayer.lastChild.position = new paper.Point(240, 530)")
+    pg.evaluate("evoDraw.select([paper.project.activeLayer.lastChild])")
+    pg.wait_for_timeout(30)
+    rb = pg.evaluate("(() => { const b = paper.project.activeLayer.lastChild.bounds; return {right: b.right, cy: b.center.y}; })()")
+    hx, hy2 = proj_client(pg, rb['right'], rb['cy'])
+    sdrag(pg, hx, hy2, hx + (300 + 2 / z - rb['right']) * z, hy2)
+    pg.wait_for_timeout(30)
+    rr = pg.evaluate("paper.project.activeLayer.lastChild.bounds.right")
+    check('snap: resizing an edge snaps it to a guide', abs(rr - 300) < 0.01, rr)
+
+    # Pen points snap; rectangle corners snap at creation.
+    pg.evaluate("paper.project.activeLayer.removeChildren(); evoDraw.select([])")
+    pg.keyboard.press('b')
+    px_, py_ = proj_client(pg, 300 + 2 / z, 700)
+    pg.mouse.click(px_, py_)
+    qx, qy = proj_client(pg, 450, 800)
+    pg.mouse.click(qx, qy)
+    pg.keyboard.press('Escape')
+    pg.wait_for_timeout(30)
+    pen_x = pg.evaluate("(() => { const ps = paper.project.getItems({class: paper.Path}).filter(p => p.segments.length >= 2); return ps.length ? ps[0].firstSegment.point.x : null; })()")
+    check('snap: pen points snap to a guide', pen_x is not None and abs(pen_x - 300) < 0.01, pen_x)
+    pg.keyboard.press('r')
+    rx, ry = proj_client(pg, 300 + 2 / z, 900)
+    sdrag(pg, rx, ry, *proj_client(pg, 380, 960))
+    pg.wait_for_timeout(30)
+    rect_left = pg.evaluate("(() => { const r = paper.project.activeLayer.lastChild; return r.bounds.left; })()")
+    check('snap: rectangle corners snap when created', abs(rect_left - 300) < 0.01, rect_left)
+    pg.keyboard.press('v')
+
+    # Snap to Guides off: no snapping.
+    menu_pick(pg, 'View', 'Snap to Guides')
+    pg.evaluate("paper.project.activeLayer.lastChild.position = new paper.Point(240, 530)")
+    pg.evaluate("evoDraw.select([])")
+    cx_, cy_ = proj_client(pg, 240, 530)
+    r0 = pg.evaluate("paper.project.activeLayer.lastChild.bounds.right")
+    sdrag(pg, cx_, cy_, cx_ + (300 + 2 / z - 280) * z, cy_)
+    pg.wait_for_timeout(30)
+    off = pg.evaluate("paper.project.activeLayer.lastChild.bounds.right")
+    # The drag moves the box by exactly the pointer distance (20 + 2/z), so nothing snapped to x = 300.
+    check('snap: with Snap to Guides off nothing snaps', abs((off - r0) - (20 + 2 / z)) < 0.05, (off, r0, z))
+    menu_pick(pg, 'View', 'Snap to Guides')
+
+    # Persistence: .evodraw has the guides; a reload restores them from autosave; an old file still opens.
+    pg.evaluate("evoDraw.S.guides = {h: [123], v: [45]}; evoDraw.S.origin = {x: 7, y: 9}; evoDraw.refresh()")
+    with pg.expect_download() as dl:
+        menu_pick(pg, 'File', 'Save')
+    saved = os.path.join(tempfile.mkdtemp(prefix='evo_'), 'saved.evodraw')
+    dl.value.save_as(saved)
+    doc = json.load(open(saved, encoding='utf-8'))
+    check('files: .evodraw stores guides and origin', doc.get('guides', {}).get('h') == [123] and doc['guides'].get('v') == [45] and doc['guides'].get('o') == [7, 9], doc.get('guides'))
+    pg.wait_for_timeout(400)   # autosave is written a moment after a change
+    pg.reload()
+    pg.wait_for_timeout(400)
+    check('files: autosave restores guides after reload', pg.evaluate("evoDraw.S.guides.h[0] === 123 && evoDraw.S.guides.v[0] === 45 && evoDraw.S.origin.x === 7"))
+    old = os.path.join(tempfile.mkdtemp(prefix='evo_'), 'old.evodraw')
+    json.dump({'format': 'evodraw', 'version': 1, 'page': doc['page'], 'activeLayer': doc['activeLayer'], 'project': doc['project']}, open(old, 'w', encoding='utf-8'))
+    pg.set_input_files('#fileOpen', old)
+    pg.wait_for_timeout(300)
+    check('files: a file saved without guides still opens, with none', pg.evaluate("evoDraw.S.guides.h.length + evoDraw.S.guides.v.length") == 0 and pg.evaluate("document.getElementById('hint').textContent").startswith('Dibuka'),
+          pg.evaluate("document.getElementById('hint').textContent"))
+
+    check('guides: no console or page errors', not errors, errors[:5])
+    ctx.close()
+
+
+def run_guides_shot(browser):
+    """guides.png: 1440x900 at device scale 2, with guides and an object snapped to one."""
+    ctx, pg, errors = new_doc(browser, dpr=2)
+    pg.evaluate("evoDraw.S.guides = {h: [150, 330], v: [210]}; evoDraw.S.origin = {x: 0, y: 0}")
+    add_box(pg, 210, 100, 200, 110, '#4d8bff')
+    set_view(pg, 1.2, 330, 250)
+    pg.evaluate("evoDraw.S.guides = {h: [150, 330], v: [210]}; paper.view.update();")
+    pg.evaluate("document.getElementById('stage').dispatchEvent(new Event('pointerleave'))")
+    pg.wait_for_timeout(200)
+    pg.screenshot(path=GUIDES_SHOT)
+    check('guides.png written at 1440x900, device scale 2', png_size(GUIDES_SHOT) == (2880, 1800), png_size(GUIDES_SHOT))
+    check('guides shot: no console or page errors', not errors, errors[:5])
+    ctx.close()
+
+
+def run_dpr(browser):
+    """Device pixel ratios 1, 1.5 and 2: backing stores, ticks, hit testing and scrollbars; then a live ratio change."""
+    for dpr in (1, 1.5, 2):
+        ctx, pg, errors = new_doc(browser, dpr=dpr)
+        add_box(pg, 120, 120, 100, 80, '#00aa00')
+        pg.evaluate("evoDraw.select([]); paper.view.update();")
+        pg.wait_for_timeout(80)
+        sizes = pg.evaluate("""() => { const st = document.getElementById('stage').getBoundingClientRect(); const d = window.devicePixelRatio;
+            return {d: d, stW: st.width, stH: st.height, main: [document.getElementById('main').width, document.getElementById('main').height],
+                    ov: [document.getElementById('ov').width, document.getElementById('ov').height],
+                    rulH: [document.getElementById('rulH').width, document.getElementById('rulH').height],
+                    rulV: [document.getElementById('rulV').width, document.getElementById('rulV').height]}; }""")
+        ok_sizes = (sizes['main'][0] == math.floor(sizes['stW'] * dpr) and sizes['main'][1] == math.floor(sizes['stH'] * dpr)
+                    and sizes['ov'] == sizes['main'] and sizes['rulH'] == [math.floor(sizes['stW'] * dpr), math.floor(22 * dpr)]
+                    and sizes['rulV'] == [math.floor(22 * dpr), math.floor(sizes['stH'] * dpr)])
+        check('dpr %g: canvases are CSS size x device ratio' % dpr, abs(sizes['d'] - dpr) < 1e-9 and ok_sizes, sizes)
+        ok, r = tick_check(pg, 'h')
+        check('dpr %g: horizontal ticks exact' % dpr, ok, r)
+        ok, r = tick_check(pg, 'v')
+        check('dpr %g: vertical ticks exact' % dpr, ok, r)
+        # Selection and hit testing use CSS pixels, so a click and a drag land where the pointer is.
+        cx_, cy_ = proj_client(pg, 170, 160)
+        click(pg, cx_, cy_)
+        sel = pg.evaluate("evoDraw.sel().length")
+        check('dpr %g: a click selects the object under the pointer' % dpr, sel == 1, sel)
+        x0 = pg.evaluate("paper.project.activeLayer.lastChild.bounds.left")
+        sdrag(pg, cx_, cy_, cx_ + 40, cy_ + 20)
+        pg.wait_for_timeout(30)
+        x1 = pg.evaluate("paper.project.activeLayer.lastChild.bounds.left")
+        check('dpr %g: a drag moves the object by the pointer distance' % dpr, abs((x1 - x0) - 40 / pg.evaluate("paper.view.zoom")) < 0.3, (x0, x1))
+        thumb = pg.evaluate("(() => { const r = document.querySelector('#sbH .sbthumb').getBoundingClientRect(); return r.width; })()")
+        check('dpr %g: scrollbar thumb present' % dpr, thumb > 20, thumb)
+        # A guide created on the top ruler stays where the pointer dropped it, at this ratio.
+        drag_guide_ruler(pg, 'h', 500, 420)
+        pg.wait_for_timeout(30)
+        gy = pg.evaluate("evoDraw.S.guides.h[0]")
+        gpix = guide_pixels(pg, 'h')
+        check('dpr %g: guide is drawn crisp and dashed' % dpr, gpix and gpix['blue'] > 100 and gpix['trans'] >= 40, gpix)
+        if dpr == 1:
+            # Live change: the screen ratio moves from 1 to 2 while the page is open.
+            cdp = ctx.new_cdp_session(pg)
+            cdp.send('Emulation.setDeviceMetricsOverride', {'width': 1440, 'height': 900, 'deviceScaleFactor': 2, 'mobile': False})
+            pg.wait_for_timeout(200)
+            pg.evaluate("evoDraw.refresh()")   # the next redraw (any pointer move or zoom) picks up the new ratio
+            pg.wait_for_timeout(100)
+            live = pg.evaluate("""() => ({d: window.devicePixelRatio, main: document.getElementById('main').width,
+                rul: document.getElementById('rulH').width, stW: document.getElementById('stage').getBoundingClientRect().width})""")
+            check('dpr live: ratio 1 to 2 re-sizes the main canvas and rulers', live['d'] == 2 and live['main'] == math.floor(live['stW'] * 2) and live['rul'] == math.floor(live['stW'] * 2), live)
+            ok, r = tick_check(pg, 'h')
+            check('dpr live: ticks still exact at the new ratio', ok, r)
+            cdp.send('Emulation.setDeviceMetricsOverride', {'width': 1440, 'height': 900, 'deviceScaleFactor': 1.5, 'mobile': False})
+            pg.wait_for_timeout(200)
+            pg.evaluate("evoDraw.refresh()")
+            pg.wait_for_timeout(100)
+            live2 = pg.evaluate("""() => ({d: window.devicePixelRatio, main: document.getElementById('main').width, stW: document.getElementById('stage').getBoundingClientRect().width})""")
+            check('dpr live: ratio 2 to 1.5 re-sizes again', live2['d'] == 1.5 and live2['main'] == math.floor(live2['stW'] * 1.5), live2)
+        check('dpr %g: no console or page errors' % dpr, not errors, errors[:5])
+        ctx.close()
+
+
+
 def run():
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -1195,6 +1745,10 @@ def run():
         run_scroll(browser)
         run_phone(browser)
         run_phone_menus(browser)
+        run_rulers(browser)
+        run_guides(browser)
+        run_guides_shot(browser)
+        run_dpr(browser)
         browser.close()
 
     failed = [r for r in results if not r[1]]
