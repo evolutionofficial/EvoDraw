@@ -12,6 +12,7 @@ from playwright.sync_api import sync_playwright
 ROOT = os.path.dirname(os.path.abspath(__file__))
 HTML = 'file://' + os.path.join(ROOT, 'dist', 'EvoDraw.html')
 SHOT = os.path.join(ROOT, 'shot.png')
+MOBILE_SHOT = os.path.join(ROOT, 'mobile.png')
 MM = 96 / 25.4
 
 results = []
@@ -50,6 +51,159 @@ def pick_page_point(pg, x_mm, y_mm):
         const r = document.getElementById('main').getBoundingClientRect();
         return [r.left + p.x, r.top + p.y];
     }""", [x_mm, y_mm])
+
+
+def touch(cdp, steps):
+    """Send raw touch events through CDP. steps: list of (type, [(id, x, y), ...])."""
+    for kind, pts in steps:
+        cdp.send('Input.dispatchTouchEvent', {
+            'type': kind,
+            'touchPoints': [{'x': x, 'y': y, 'id': i} for i, x, y in pts],
+        })
+
+
+def touch_glide(cdp, start, end, n=10):
+    """One finger from start to end, in n steps, as a stream of touch events."""
+    (x1, y1), (x2, y2) = start, end
+    steps = [('touchStart', [(1, x1, y1)])]
+    for k in range(1, n + 1):
+        steps.append(('touchMove', [(1, x1 + (x2 - x1) * k / n, y1 + (y2 - y1) * k / n)]))
+    steps.append(('touchEnd', []))
+    touch(cdp, steps)
+
+
+def run_phone(browser):
+    """Phone checks: iPhone-sized touch context. Returns the number of failed checks."""
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+    pg = ctx.new_page()
+    errors = []
+    pg.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
+    pg.on('console', lambda m: errors.append('console: ' + m.text) if m.type == 'error' else None)
+    pg.goto(HTML)
+    pg.wait_for_timeout(400)
+    cdp = ctx.new_cdp_session(pg)
+    H = 844
+
+    def box(sel):
+        return pg.evaluate("(s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }", sel)
+
+    def sheet_visible(sel):
+        return pg.evaluate("(s) => getComputedStyle(document.querySelector(s)).visibility === 'visible'", sel)
+
+    def items():
+        return item_count(pg)
+
+    main_h = box('#main')[3]
+    check('phone: canvas is at least 55% of the viewport height', main_h >= 0.55 * H, (main_h, H))
+    check('phone: no horizontal page scroll', pg.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
+    check('phone: inputs are 16px (no iOS zoom)', pg.evaluate("getComputedStyle(document.querySelector('#cW')).fontSize") == '16px')
+    check('phone: page fits the view on first load',
+          pg.evaluate("paper.view.zoom * 794 <= window.innerWidth + 1 && paper.view.zoom > 0.2"), pg.evaluate("paper.view.zoom"))
+    check('phone: status text hidden', not pg.evaluate("getComputedStyle(document.querySelector('#status')).display !== 'none'"))
+
+    # Sheets: closed by default, one open at a time, close button works.
+    check('phone: properties sheet closed by default', not sheet_visible('#side') and pg.evaluate("document.body.getAttribute('data-sheet')") is None)
+    pg.tap('#btnProps')
+    pg.wait_for_timeout(300)
+    side = box('#side')
+    check('phone: properties sheet opens from bottom, max 60% high',
+          sheet_visible('#side') and abs(side[1] + side[3] - H) < 2 and side[3] <= 0.6 * H + 1, side)
+    pg.tap('#btnMenu')
+    pg.wait_for_timeout(300)
+    check('phone: opening menu closes properties (one sheet at a time)',
+          not sheet_visible('#side') and sheet_visible('#menuSheet'))
+    menu = box('#menuSheet')
+    check('phone: menu sheet max 60% high', menu[3] <= 0.6 * H + 1, menu)
+    pg.tap('#menuSheet .sheetx')
+    pg.wait_for_timeout(300)
+    check('phone: menu closes with its close button', not sheet_visible('#menuSheet'))
+    pg.tap('#btnProps')
+    pg.wait_for_timeout(300)
+    pg.tap('#side .sheetx')
+    pg.wait_for_timeout(300)
+    check('phone: properties closes with its close button', not sheet_visible('#side'))
+
+    # Toolbox is one row at the bottom with 44px targets and no key letters.
+    tools = box('#tools')
+    tb = pg.evaluate("[...document.querySelectorAll('#tools button')].map(b => { const r = b.getBoundingClientRect(); return [r.width, r.height]; })")
+    check('phone: toolbox is a bottom row', tools[1] > H * 0.8 and tools[2] > 300, tools)
+    check('phone: toolbox buttons at least 44px', all(w >= 44 and h >= 44 for w, h in tb), tb[:3])
+    check('phone: toolbox shows no key letters', pg.evaluate("[...document.querySelectorAll('#tools kbd')].every(k => getComputedStyle(k).display === 'none')"))
+
+    # Tap-drag with the rectangle tool draws one rectangle.
+    pg.tap('#tools [data-tool=rect]')
+    before = items()
+    a = pick_page_point(pg, 20, 20)
+    b = pick_page_point(pg, 70, 50)
+    touch_glide(cdp, a, b)
+    kinds = pg.evaluate("paper.project.getItems({data: {kind: 'rect'}}).length")
+    check('phone: one-finger drag draws a rectangle', items() == before + 1 and kinds >= 1, (before, items()))
+    pg.keyboard.press('Control+z')
+    pg.wait_for_timeout(100)
+
+    # Two-finger pinch zooms and creates nothing, even after a drag already started.
+    pg.tap('#tools [data-tool=rect]')
+    before = items()
+    z0 = pg.evaluate("paper.view.zoom")
+    c = box('#main')
+    cx, cy = c[0] + c[2] / 2, c[1] + c[3] / 2
+    touch(cdp, [('touchStart', [(1, cx - 30, cy), (2, cx + 30, cy)])] +
+          [('touchMove', [(1, cx - 30 - 6 * k, cy), (2, cx + 30 + 6 * k, cy)]) for k in range(1, 11)] +
+          [('touchEnd', [])])
+    z1 = pg.evaluate("paper.view.zoom")
+    check('phone: two-finger pinch changes zoom', z1 > z0 * 1.5, (z0, z1))
+    check('phone: pinch creates no item', items() == before, (before, items()))
+
+    # Points are taken from the canvas centre: the pinch has zoomed the view.
+    a = (cx - 80, cy + 40)
+    b = (cx - 40, cy + 80)
+    touch(cdp, [('touchStart', [(1, a[0], a[1])])] +
+          [('touchMove', [(1, a[0] + (b[0] - a[0]) * k / 4, a[1] + (b[1] - a[1]) * k / 4)]) for k in range(1, 5)] +
+          [('touchStart', [(1, b[0], b[1]), (2, cx - 30, cy)])] +
+          [('touchMove', [(1, b[0], b[1]), (2, cx - 60, cy)]), ('touchMove', [(1, b[0], b[1]), (2, cx - 90, cy)])] +
+          [('touchEnd', [])])
+    check('phone: drag then second finger leaves no stray object', items() == before, (before, items()))
+    pg.wait_for_timeout(100)
+
+    # Text tool: a tap opens the keyboard (focused textarea); type and commit.
+    pg.tap('#tools [data-tool=text]')
+    pg.tap('#main', position={'x': 200, 'y': 300})
+    pg.wait_for_timeout(150)
+    focused = pg.evaluate("document.activeElement && document.activeElement.id")
+    check('phone: text tool tap focuses the text field', focused == 'textEdit', focused)
+    pg.keyboard.type('Sentuh')
+    pg.keyboard.press('Control+Enter')
+    pg.wait_for_timeout(100)
+    texts = pg.evaluate("paper.project.getItems({class: paper.PointText}).map(function(t){return t.content})")
+    check('phone: typed text is committed', 'Sentuh' in texts, texts)
+
+    # Double tap on the text (a little above and right of its anchor) opens the editor again.
+    pg.tap('#tools [data-tool=select]')
+    mx, my = box('#main')[0], box('#main')[1]
+    touch(cdp, [('touchStart', [(1, mx + 220, my + 290)]), ('touchEnd', []),
+                ('touchStart', [(1, mx + 220, my + 290)]), ('touchEnd', [])])
+    pg.wait_for_timeout(150)
+    check('phone: double tap on text opens the text editor',
+          pg.evaluate("!document.getElementById('textEdit').hidden"))
+    pg.keyboard.press('Escape')
+    pg.wait_for_timeout(100)
+
+    # Refit on rotation: swap the viewport and check the page still fits.
+    pg.set_viewport_size({'width': 844, 'height': 390})
+    pg.wait_for_timeout(200)
+    pg.evaluate("window.dispatchEvent(new Event('orientationchange'))")
+    pg.wait_for_timeout(500)
+    fits = pg.evaluate("paper.view.zoom * 794 <= window.innerWidth + 1 && paper.view.zoom * 1123 <= paper.view.viewSize.height + 1")
+    check('phone: page refits after rotation', fits, pg.evaluate("[paper.view.zoom, paper.view.viewSize.height]"))
+    pg.set_viewport_size({'width': 390, 'height': 844})
+    pg.wait_for_timeout(300)
+
+    pg.evaluate("evoDraw.select([])")
+    pg.tap('#tools [data-tool=select]')
+    pg.wait_for_timeout(200)
+    pg.screenshot(path=MOBILE_SHOT)
+    check('phone: no console or page errors', not errors, errors[:5])
+    ctx.close()
 
 
 def run():
@@ -294,6 +448,7 @@ def run():
 
         real_errors = [e for e in errors]
         check('no console or page errors', not real_errors, real_errors[:5])
+        run_phone(browser)
         browser.close()
 
     failed = [r for r in results if not r[1]]

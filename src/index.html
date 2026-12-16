@@ -2,14 +2,23 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Evo Draw</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header id="topbar">
-  <div class="bar" id="bar1">
+  <div class="mbar">
     <span class="brand">Evo Draw</span>
+    <button data-act="undo" title="Urungkan" aria-label="Urungkan">&#8630;</button>
+    <button data-act="redo" title="Ulangi" aria-label="Ulangi">&#8631;</button>
+    <button id="btnMenu" aria-haspopup="true" aria-expanded="false">Menu</button>
+    <button id="btnProps" aria-haspopup="true" aria-expanded="false">Properti</button>
+  </div>
+  <div id="menuSheet">
+  <button class="sheetx" data-close>Tutup</button>
+  <div class="bar" id="bar1">
+    <span class="brand d-only">Evo Draw</span>
     <button data-act="new" title="Baru (Cmd+N)">Baru</button>
     <button data-act="open" title="Buka (Cmd+O)">Buka</button>
     <button data-act="save" title="Simpan (Cmd+S)">Simpan</button>
@@ -21,8 +30,8 @@
     <select id="pngScale" title="Skala PNG"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
     <label class="chk"><input type="checkbox" id="pngTransparent"> Transparan</label>
     <span class="sep"></span>
-    <button data-act="undo" title="Urungkan (Cmd+Z)">Urungkan</button>
-    <button data-act="redo" title="Ulangi (Cmd+Shift+Z)">Ulangi</button>
+    <button data-act="undo" class="d-only" title="Urungkan (Cmd+Z)">Urungkan</button>
+    <button data-act="redo" class="d-only" title="Ulangi (Cmd+Shift+Z)">Ulangi</button>
     <button data-act="fit" title="Sesuaikan halaman (Cmd+0)">Muat halaman</button>
     <span class="zoomctl"><button data-act="zoomOut" title="Perkecil (Cmd+-)">−</button><button data-act="zoomIn" title="Perbesar (Cmd+=)">+</button></span>
   </div>
@@ -57,6 +66,7 @@
     <button data-tog="snapGrid" title="Tempel ke kisi">Snap kisi</button>
     <button data-tog="snapPage" title="Tempel ke tepi dan tengah halaman">Snap halaman</button>
   </div>
+  </div>
 </header>
 
 <div id="body">
@@ -84,6 +94,7 @@
   </main>
 
   <aside id="side">
+    <button class="sheetx" data-close>Tutup</button>
     <section id="secPage">
       <h3>Halaman</h3>
       <label>Ukuran

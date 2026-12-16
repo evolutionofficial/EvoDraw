@@ -45,6 +45,7 @@ var S = {
   guide: null
 };
 var G = null;          // active pointer gesture {drag(e), up(e)}
+var touchInput = false; // true once a touch has been seen: hit areas grow for fingers
 var dpr = window.devicePixelRatio || 1;
 var ov, ovCtx, ovPending = false, saveTimer = null;
 
@@ -71,7 +72,7 @@ function zKey(item) { return layers().indexOf(item.layer) * 1000000 + item.index
 function sortedByZ(items) { return items.slice().sort(function (a, b) { return zKey(a) - zKey(b); }); }
 
 function hitTopLevel(pt) {
-  var opts = { fill: true, stroke: true, segments: false, tolerance: 5 / zoom() };
+  var opts = { fill: true, stroke: true, segments: false, tolerance: hitPad(5) / zoom() };
   var ls = layers().reverse();
   for (var k = 0; k < ls.length; k++) {
     var l = ls[k];
@@ -243,7 +244,8 @@ function zoomCenter(f) {
 }
 function fitPage() {
   var s = paper.view.viewSize;
-  var z = Math.min((s.width - 80) / S.pageW, (s.height - 80) / S.pageH);
+  var m = isPhone() ? 12 : 80;
+  var z = Math.min((s.width - m) / S.pageW, (s.height - m) / S.pageH);
   paper.view.zoom = clampZoom(z > 0 ? z : 1);
   paper.view.center = P(S.pageW / 2, S.pageH / 2);
   updatePage();
@@ -276,7 +278,7 @@ function handleAt(vp) {
   var a = toView(B.topLeft), b = toView(B.bottomRight);
   var hs = selHandles(a, b);
   for (var i = 0; i < hs.length; i++) {
-    if (Math.abs(hs[i][0] - vp.x) <= 6 && Math.abs(hs[i][1] - vp.y) <= 6) return i;
+    if (Math.abs(hs[i][0] - vp.x) <= hitPad(6) && Math.abs(hs[i][1] - vp.y) <= hitPad(6)) return i;
   }
   return -1;
 }
@@ -384,18 +386,18 @@ function nodeHit(path, vp) {
   for (i = 0; i < segs.length; i++) {
     v = toView(segs[i].point);
     var d = Math.hypot(v.x - vp.x, v.y - vp.y);
-    if (d < 7 && d < bd) { bd = d; best = i; }
+    if (d < hitPad(7) && d < bd) { bd = d; best = i; }
   }
   if (best >= 0) return { type: 'anchor', i: best };
   if (S.node.seg >= 0 && segs[S.node.seg]) {
     var s = segs[S.node.seg];
     if (!s.handleIn.isZero()) {
       v = toView(s.point.add(s.handleIn));
-      if (Math.hypot(v.x - vp.x, v.y - vp.y) < 6) return { type: 'in', i: S.node.seg };
+      if (Math.hypot(v.x - vp.x, v.y - vp.y) < hitPad(6)) return { type: 'in', i: S.node.seg };
     }
     if (!s.handleOut.isZero()) {
       v = toView(s.point.add(s.handleOut));
-      if (Math.hypot(v.x - vp.x, v.y - vp.y) < 6) return { type: 'out', i: S.node.seg };
+      if (Math.hypot(v.x - vp.x, v.y - vp.y) < hitPad(6)) return { type: 'out', i: S.node.seg };
     }
   }
   return null;
@@ -883,7 +885,7 @@ TOOLS.node = function (e) {
     if (path.curves && path.curves.length) {
       var loc = path.getNearestLocation(e.point);
       var dbl = isDouble(path);
-      if (dbl && loc && loc.distance * zoom() < 6) {
+      if (dbl && loc && loc.distance * zoom() < hitPad(6)) {
         var b2 = snapshot();
         var seg = path.divideAt(loc);
         if (seg) S.node.seg = seg.index;
@@ -915,7 +917,8 @@ function beginTextEdit(item, pt) {
   var ff = item ? item.fontFamily : S.fontFamily;
   S.textEdit = { item: item, point: point, before: item ? snapshot() : snapshot() };
   ta.value = item ? item.content : '';
-  ta.style.fontSize = (fs * zoom()) + 'px';
+  // iOS zooms the page when a focused field is under 16px, so phones never go below that.
+  ta.style.fontSize = Math.max(isPhone() ? 16 : 0, fs * zoom()) + 'px';
   ta.style.fontFamily = ff;
   ta.style.color = item && item.fillColor ? item.fillColor.toCSS(true) : S.textFill;
   var vp = toView(point);
@@ -2039,8 +2042,10 @@ function buildPalette() {
       if (S.selection.length) mutate(function () { forSel(function (i) { i.strokeColor = col; }); });
       else { S.defStroke = col; setHint('Garis default: ' + col); refreshAll(); }
     };
+    longPress(b, function () { b.oncontextmenu({ preventDefault: function () {} }); });
     box.appendChild(b);
   });
+  longPress(none, function () { none.oncontextmenu({ preventDefault: function () {} }); });
 }
 
 function wireStage() {
@@ -2167,6 +2172,213 @@ function wireLayerOrderKeys() {
   });
 }
 
+/* ---------- phone: touch input, bottom sheets, viewport ---------- */
+var PHONE_QUERY = '(max-width: 899px), (max-height: 500px)';
+var TOUCH_SLOP = 8;      // px a finger must move before it counts as a drag
+var TOUCH_HIT = 22;      // minimum hit radius for handles and nodes under a finger
+var LONG_PRESS_MS = 450;
+var T = null;            // touch state, created in resetTouch()
+
+function isPhone() { return !!window.matchMedia && window.matchMedia(PHONE_QUERY).matches; }
+function hitPad(mouse) { return touchInput ? Math.max(TOUCH_HIT, mouse) : mouse; }
+
+function resetTouch() {
+  T = { pts: {}, phase: 'idle', origin: null, last: null, preSnap: null, pinch: null, lastTap: null };
+}
+resetTouch();
+
+function stageVP(cx, cy) {
+  var rc = $('#stage').getBoundingClientRect();
+  return P(cx - rc.left, cy - rc.top);
+}
+function evAt(pt, delta) {
+  return {
+    point: pt,
+    delta: delta || P(0, 0),
+    modifiers: { shift: false, alt: false, control: false, meta: false },
+    event: { button: 0 }
+  };
+}
+function touchesOf(list) {
+  var out = [];
+  for (var i = 0; i < list.length; i++) {
+    out.push({ id: list[i].identifier, vp: stageVP(list[i].clientX, list[i].clientY) });
+  }
+  return out;
+}
+function touchIds() { return Object.keys(T.pts); }
+function midOf(a, b) { return P((a.x + b.x) / 2, (a.y + b.y) / 2); }
+
+/* Abort a one-finger tool gesture and undo whatever it already changed. */
+function cancelToolGesture() {
+  G = null;
+  S.marquee = null;
+  S.guide = null;
+  if (T.preSnap !== null && snapshot() !== T.preSnap) restore(T.preSnap);
+  T.preSnap = null;
+  refreshAll();
+}
+function beginPinch() {
+  var ids = touchIds();
+  var a = T.pts[ids[0]], b = T.pts[ids[1]];
+  var m0 = midOf(a, b);
+  T.pinch = { d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), z0: paper.view.zoom, anchor: paper.view.viewToProject(m0) };
+}
+function pinchMove() {
+  var ids = touchIds();
+  if (ids.length < 2 || !T.pinch) return;
+  var a = T.pts[ids[0]], b = T.pts[ids[1]];
+  var m1 = midOf(a, b), d1 = Math.hypot(a.x - b.x, a.y - b.y);
+  var z = clampZoom(T.pinch.z0 * d1 / T.pinch.d0);
+  var s = paper.view.viewSize;
+  paper.view.zoom = z;
+  // Keep the document point that was under the fingers' midpoint under the new midpoint.
+  paper.view.center = T.pinch.anchor.subtract(P((m1.x - s.width / 2) / z, (m1.y - s.height / 2) / z));
+  updatePage();
+}
+
+function touchStart(ev) {
+  if (ev.target === $('#textEdit')) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  touchInput = true;
+  touchesOf(ev.changedTouches).forEach(function (t) { T.pts[t.id] = t.vp; });
+  var ids = touchIds();
+  if (ids.length === 1) {
+    // One finger: wait for movement or lift before running the tool (see touchMove / touchEnd).
+    T.phase = 'pending';
+    T.origin = T.pts[ids[0]];
+    return;
+  }
+  // Two or more fingers: never start a tool, undo any drag already in progress.
+  if (T.phase === 'tool') cancelToolGesture();
+  T.phase = 'pinch';
+  beginPinch();
+}
+
+function touchMove(ev) {
+  ev.preventDefault();
+  ev.stopPropagation();
+  touchesOf(ev.changedTouches).forEach(function (t) { if (T.pts[t.id]) T.pts[t.id] = t.vp; });
+  var ids = touchIds();
+  if (T.phase === 'pending' && ids.length === 1) {
+    var cur = T.pts[ids[0]];
+    if (cur.getDistance(T.origin) < TOUCH_SLOP) return;
+    T.phase = 'tool';
+    T.preSnap = snapshot();
+    var start = paper.view.viewToProject(T.origin);
+    T.last = start;
+    onDown(evAt(start));
+  }
+  if (T.phase === 'tool' && ids.length === 1) {
+    var pt = paper.view.viewToProject(T.pts[ids[0]]);
+    var delta = pt.subtract(T.last);
+    T.last = pt;
+    onDrag(evAt(pt, delta));
+  } else if (T.phase === 'pinch') {
+    pinchMove();
+  }
+}
+
+/* Double tap on text opens the editor. Checked before handles, which may sit over a small text. */
+function doubleTapText(vp, at) {
+  var now = Date.now(), last = T.lastTap;
+  T.lastTap = { vp: vp, t: now };
+  if (S.tool !== 'select' || !last || now - last.t > 400 || last.vp.getDistance(vp) > 30) return false;
+  var item = hitTopLevel(at);
+  if (!item || item._class !== 'PointText') return false;
+  T.lastTap = null;
+  setSelectionRaw([item]);
+  beginTextEdit(item, null);
+  return true;
+}
+
+function touchEnd(ev) {
+  ev.preventDefault();
+  ev.stopPropagation();
+  touchesOf(ev.changedTouches).forEach(function (t) { delete T.pts[t.id]; });
+  if (touchIds().length > 0) return;   // other fingers still down: keep the current phase
+  var phase = T.phase;
+  T.phase = 'idle';
+  if (phase === 'pending' && T.origin) {
+    // A tap: run the tool as a click. Happens inside the touch event, so text focus works.
+    var at = paper.view.viewToProject(T.origin);
+    if (!doubleTapText(T.origin, at)) {
+      onDown(evAt(at));
+      onUp(evAt(at));
+    }
+  } else if (phase === 'tool') {
+    onUp(evAt(T.last));
+  } else if (phase === 'pinch') {
+    T.pinch = null;
+    refreshAll();
+  }
+  T.preSnap = null;
+  T.origin = null;
+  refreshAll();
+}
+
+function touchCancel(ev) {
+  touchesOf(ev.changedTouches).forEach(function (t) { delete T.pts[t.id]; });
+  if (touchIds().length > 0) return;
+  if (T.phase === 'tool') cancelToolGesture();
+  T.phase = 'idle';
+  T.pinch = null;
+  T.origin = null;
+  T.preSnap = null;
+  refreshAll();
+}
+
+function wireTouch() {
+  var st = $('#stage');
+  // Capture on the stage stops Paper.js from also handling touches (it reads only one finger).
+  var opts = { capture: true, passive: false };
+  st.addEventListener('touchstart', touchStart, opts);
+  st.addEventListener('touchmove', touchMove, opts);
+  st.addEventListener('touchend', touchEnd, opts);
+  st.addEventListener('touchcancel', touchCancel, opts);
+}
+
+/* Palette swatches: a long press sets the stroke colour, like a right-click. */
+function longPress(btn, onLong) {
+  var timer = null, fired = false;
+  btn.style.webkitTouchCallout = 'none';
+  btn.addEventListener('touchstart', function () {
+    fired = false;
+    clearTimeout(timer);
+    timer = setTimeout(function () { fired = true; onLong(); }, LONG_PRESS_MS);
+  }, { passive: true });
+  btn.addEventListener('touchmove', function () { clearTimeout(timer); }, { passive: true });
+  btn.addEventListener('touchcancel', function () { clearTimeout(timer); }, { passive: true });
+  btn.addEventListener('touchend', function (ev) {
+    clearTimeout(timer);
+    if (fired) ev.preventDefault();   // no click after a long press
+  });
+}
+
+function setSheet(name) {
+  if (name) document.body.setAttribute('data-sheet', name);
+  else document.body.removeAttribute('data-sheet');
+  $('#btnMenu').setAttribute('aria-expanded', name === 'menu' ? 'true' : 'false');
+  $('#btnProps').setAttribute('aria-expanded', name === 'props' ? 'true' : 'false');
+}
+function wireSheets() {
+  $('#btnMenu').addEventListener('click', function () { setSheet(document.body.getAttribute('data-sheet') === 'menu' ? '' : 'menu'); });
+  $('#btnProps').addEventListener('click', function () { setSheet(document.body.getAttribute('data-sheet') === 'props' ? '' : 'props'); });
+  $$('[data-close]').forEach(function (b) { b.addEventListener('click', function () { setSheet(''); }); });
+  // Choosing an action from the menu closes it.
+  $$('#menuSheet [data-act]').forEach(function (b) { b.addEventListener('click', function () { setSheet(''); }); });
+}
+
+var lastLandscape = null;
+function onViewportResize() {
+  var landscape = window.innerWidth > window.innerHeight;
+  resizeStage();
+  // Rotating a phone re-fits the page; a desktop window keeps its view.
+  if (isPhone() && lastLandscape !== null && landscape !== lastLandscape) fitPage();
+  lastLandscape = landscape;
+}
+
 function init() {
   setupCanvas();
   var first = !loadAutosave();
@@ -2177,6 +2389,7 @@ function init() {
   }
   resizeStage();
   fitPage();
+  lastLandscape = window.innerWidth > window.innerHeight;
   buildPalette();
   wireToolbar();
   wireProps();
@@ -2184,7 +2397,10 @@ function init() {
   wireStage();
   wireKeys();
   wireTextEdit();
-  window.addEventListener('resize', resizeStage);
+  window.addEventListener('resize', onViewportResize);
+  window.addEventListener('orientationchange', function () { setTimeout(onViewportResize, 300); });
+  wireTouch();
+  wireSheets();
   setTool('select');
   refreshAll();
   window.evoDraw = {
