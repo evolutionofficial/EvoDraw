@@ -25,14 +25,16 @@
     <span class="sep"></span>
     <button data-act="importSvg" title="Impor file SVG">Impor SVG</button>
     <button data-act="importImg" title="Impor PNG/JPG sebagai raster">Impor gambar</button>
-    <button data-act="exportSvg" title="Ekspor SVG (dipotong ke halaman)">Ekspor SVG</button>
-    <button data-act="exportPng" title="Ekspor PNG sesuai skala">Ekspor PNG</button>
+    <label class="chk" title="Bagian gambar yang diekspor">Area ekspor <select id="exArea"><option value="page">Halaman</option><option value="sel">Seleksi</option><option value="all">Semua gambar</option></select></label>
+    <button data-act="exportSvg" title="Ekspor SVG">Ekspor SVG</button>
+    <button data-act="exportPng" title="Ekspor PNG sesuai skala dan area">Ekspor PNG</button>
     <select id="pngScale" title="Skala PNG"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
     <label class="chk"><input type="checkbox" id="pngTransparent"> Transparan</label>
     <span class="sep"></span>
     <button data-act="undo" class="d-only" title="Urungkan (Cmd+Z)">Urungkan</button>
     <button data-act="redo" class="d-only" title="Ulangi (Cmd+Shift+Z)">Ulangi</button>
     <button data-act="fit" title="Sesuaikan halaman (Cmd+0)">Muat halaman</button>
+    <button data-act="fitAll" title="Zoom ke semua objek">Muat semua</button>
     <span class="zoomctl"><button data-act="zoomOut" title="Perkecil (Cmd+-)">−</button><button data-act="zoomIn" title="Perbesar (Cmd+=)">+</button></span>
   </div>
   <div class="bar" id="bar2">
@@ -71,21 +73,23 @@
 
 <div id="body">
   <nav id="tools">
-    <button data-tool="select" title="Pilih (V)">Pilih<kbd>V</kbd></button>
-    <button data-tool="node" title="Node (A)">Node<kbd>A</kbd></button>
-    <button data-tool="pen" title="Pena bezier (B)">Pena<kbd>B</kbd></button>
-    <button data-tool="free" title="Freehand (P)">Bebas<kbd>P</kbd></button>
-    <button data-tool="rect" title="Persegi (R)">Persegi<kbd>R</kbd></button>
-    <button data-tool="ellipse" title="Elips (E)">Elips<kbd>E</kbd></button>
-    <button data-tool="polygon" title="Poligon (G)">Poligon<kbd>G</kbd></button>
-    <button data-tool="star" title="Bintang (S)">Bintang<kbd>S</kbd></button>
-    <button data-tool="line" title="Garis (L)">Garis<kbd>L</kbd></button>
-    <button data-tool="text" title="Teks (T)">Teks<kbd>T</kbd></button>
-    <button data-tool="pick" title="Pipet warna (I)">Pipet<kbd>I</kbd></button>
-    <button data-tool="hand" title="Geser (H, atau tahan Spasi)">Geser<kbd>H</kbd></button>
-    <button data-tool="zoom" title="Zoom (Z)">Zoom<kbd>Z</kbd></button>
+    <button data-tool="select" title="Pilih (V)" aria-label="Pilih (V)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l13 8-6 1.5L9 20z" fill="currentColor" stroke-width="1"/></svg></button>
+    <button data-tool="node" title="Node (A)" aria-label="Node (A)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18C9 6 15 18 20 6"/><rect x="2.5" y="16.5" width="3" height="3" fill="currentColor" stroke="none"/><rect x="18.5" y="4.5" width="3" height="3" fill="currentColor" stroke="none"/><path d="M14 4l3 2-2 2.5" /></svg></button>
+    <button data-tool="pen" title="Pena bezier (B)" aria-label="Pena bezier (B)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l4 5-1.5 9-2.5 4-2.5-4L8 8z"/><path d="M12 12v6"/><circle cx="12" cy="9.5" r="1"/></svg></button>
+    <button data-tool="free" title="Freehand (P)" aria-label="Freehand (P)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17c2-4 3-4 5-1s3 3 5-1 3-3 5 0"/><path d="M15 4l5 5-8 8-4 1 1-4z"/></svg></button>
+    <button data-tool="rect" title="Persegi (R)" aria-label="Persegi (R)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5.5" width="17" height="13"/></svg></button>
+    <button data-tool="ellipse" title="Elips (E)" aria-label="Elips (E)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="12" rx="9" ry="6.5"/></svg></button>
+    <button data-tool="polygon" title="Poligon (G)" aria-label="Poligon (G)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l7.5 4.3v8.4L12 20.5l-7.5-4.3V7.8z"/></svg></button>
+    <button data-tool="star" title="Bintang (S)" aria-label="Bintang (S)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l2.5 5.3 5.7.7-4.2 3.9 1.1 5.7L12 16.5l-5.1 2.6 1.1-5.7-4.2-3.9 5.7-.7z"/></svg></button>
+    <button data-tool="line" title="Garis (L)" aria-label="Garis (L)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="5" r="1.6" fill="currentColor" stroke="none"/></svg></button>
+    <button data-tool="text" title="Teks (T)" aria-label="Teks (T)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20L12 4l7 16"/><path d="M8 14h8" /><path d="M3.5 20h4M16.5 20h4"/></svg></button>
+    <button data-tool="pick" title="Pipet warna (I)" aria-label="Pipet warna (I)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4a2.1 2.1 0 013 3l-1.5 1.5 0 0-6 6L9 16l-4 4-1-1 4-4 .5-1.5 6-6z"/></svg></button>
+    <button data-tool="hand" title="Geser (H, atau tahan Spasi)" aria-label="Geser (H, atau tahan Spasi)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V5.5a1.5 1.5 0 013 0V11M11 10V4a1.5 1.5 0 013 0v6M14 10V5.5a1.5 1.5 0 013 0V14c0 3.5-2.5 6-6 6s-4.5-2-5.5-4L4.5 13a1.5 1.5 0 012-2L8 13"/></svg></button>
+    <button data-tool="zoom" title="Zoom (Z)" aria-label="Zoom (Z)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M10.5 7.5v6M7.5 10.5h6"/></svg></button>
   </nav>
 
+  <canvas id="rulH" aria-hidden="true"></canvas>
+  <canvas id="rulV" aria-hidden="true"></canvas>
   <main id="stage" data-tool="select">
     <div id="page"></div>
     <canvas id="main"></canvas>
@@ -295,12 +299,19 @@
       <div id="layers"></div>
     </section>
   </aside>
+<aside id="pal" aria-label="Palet warna">
+    <button id="palNone" class="sw none" title="Tanpa warna (klik = isi, klik kanan = garis)" aria-label="Tanpa warna"></button>
+    <button id="palUp" class="palarrow" title="Gulir ke atas" aria-label="Gulir ke atas"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 6.5l3-3 3 3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+    <div id="palette"></div>
+    <button id="palDown" class="palarrow" title="Gulir ke bawah" aria-label="Gulir ke bawah"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+  </aside>
 </div>
 
 <footer id="bottom">
-  <div id="palette"></div>
   <div id="status">
     <span id="hint"></span>
+    <span id="indFill" title="Isi (klik palet = isi)"><i class="ind"></i><span>Isi: tanpa</span></span>
+    <span id="indStroke" title="Garis tepi (klik kanan palet = garis)"><i class="ind"></i><span>Garis: #000000</span></span>
     <span id="cursor">X: 0 Y: 0</span>
     <span id="zoomLbl">100 %</span>
   </div>
