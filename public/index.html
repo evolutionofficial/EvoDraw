@@ -20,7 +20,7 @@ label.chk input{margin:0}
 .muted{color:#7d8593;margin:6px 0}
 
 [hidden]{display:none!important}
-:root{--rul:18px}
+:root{--rul:22px}
 body.no-rulers{--rul:0px}
 #topbar{background:#262932;border-bottom:1px solid #15171c;position:relative;z-index:40;flex:none}
 .brand{font-weight:700;color:#8ab4f8;margin-right:6px;letter-spacing:.3px}
@@ -83,7 +83,21 @@ body{display:flex;flex-direction:column}
 #tools button.on{background:#2d6cdf;border-color:#4d8bff}
 
 #stage{position:absolute;left:calc(44px + var(--rul));right:304px;top:var(--rul);bottom:14px;overflow:hidden;background:#f4f4f4;cursor:default}
-#rulH,#rulV{position:absolute;z-index:3;pointer-events:none;background:#2a2d36;display:block}
+/* Rulers: light strips with dark labels. The canvas holds only ticks and labels, so the fill is CSS. */
+#rulH,#rulV{position:absolute;z-index:3;background:#e9ecf2;display:block;user-select:none;touch-action:none}
+#rulH{box-shadow:inset 0 -1px 0 #9aa2b1;cursor:ns-resize}
+#rulV{box-shadow:inset -1px 0 0 #9aa2b1;cursor:ew-resize}
+#rulCorner{position:absolute;z-index:3;left:44px;top:0;width:var(--rul);height:var(--rul);background:#d6dbe5;border-right:1px solid #9aa2b1;border-bottom:1px solid #9aa2b1;cursor:move;touch-action:none}
+#rulCorner:hover{background:#c7cedc}
+body.no-rulers #rulCorner{display:none}
+.rulmark{position:absolute;z-index:4;pointer-events:none;width:0;height:0}
+/* Live cursor marks: a small red pointer on each ruler at the pointer position. */
+#rulMarkH{top:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:7px solid #e5322d;margin-left:-4px}
+#rulMarkV{left:calc(44px + var(--rul) - 7px);border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:7px solid #e5322d;margin-top:-4px}
+/* Guide value shown while a guide is dragged. */
+#guideTip{position:fixed;z-index:70;pointer-events:none;background:#1e2026;color:#e6ecff;border:1px solid #2f80ff;border-radius:4px;padding:2px 6px;font:11px ui-monospace,Menlo,Consolas,monospace;white-space:nowrap}
+#stage[data-tool=select][data-guide=h]{cursor:ns-resize}
+#stage[data-tool=select][data-guide=v]{cursor:ew-resize}
 #rulH{left:calc(44px + var(--rul));top:0;right:304px;height:var(--rul)}
 #rulV{left:44px;top:var(--rul);bottom:14px;width:var(--rul)}
 body.no-rulers #rulH,body.no-rulers #rulV{display:none}
@@ -201,7 +215,7 @@ body.no-rulers #rulH,body.no-rulers #rulV{display:none}
   #palette{-webkit-overflow-scrolling:touch}
   #status,#bottom{display:none}
 
-  #rulH,#rulV{display:none}
+  #rulH,#rulV,#rulCorner,.rulmark{display:none}
   .sb{display:none!important}
   #tools{order:3;width:auto;flex:none;flex-direction:row;gap:4px;overflow-x:auto;overflow-y:hidden;padding:6px 8px calc(6px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid #15171c;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin-left:env(safe-area-inset-left);margin-right:env(safe-area-inset-right)}
   #tools::-webkit-scrollbar{display:none}
@@ -222,9 +236,9 @@ body.no-rulers #rulH,body.no-rulers #rulV{display:none}
   </div>
   <div id="menuSheet">
   <button class="sheetx" data-close>Tutup</button>
-  <nav id="menubar" aria-label="Menu"><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">File</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="new"><span class="ml">New</span><span class="kb">Cmd+N</span></button><button class="mi" role="menuitem" data-act="open"><span class="ml">Open…</span><span class="kb">Cmd+O</span></button><button class="mi" role="menuitem" data-act="save"><span class="ml">Save</span><span class="kb">Cmd+S</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="importFile"><span class="ml">Import…</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="exportSvgDlg"><span class="ml">Export SVG…</span></button><button class="mi" role="menuitem" data-act="exportPngDlg"><span class="ml">Export PNG…</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Edit</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="undo" data-need="undo"><span class="ml">Undo</span><span class="kb">Cmd+Z</span></button><button class="mi" role="menuitem" data-act="redo" data-need="redo"><span class="ml">Redo</span><span class="kb">Cmd+Shift+Z</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="cut" data-need="sel"><span class="ml">Cut</span><span class="kb">Cmd+X</span></button><button class="mi" role="menuitem" data-act="copy" data-need="sel"><span class="ml">Copy</span><span class="kb">Cmd+C</span></button><button class="mi" role="menuitem" data-act="paste" data-need="paste"><span class="ml">Paste</span><span class="kb">Cmd+V</span></button><button class="mi" role="menuitem" data-act="duplicate" data-need="sel"><span class="ml">Duplicate</span><span class="kb">Cmd+D</span></button><button class="mi" role="menuitem" data-act="stepRepeat" data-need="sel"><span class="ml">Step and Repeat…</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="selectAll"><span class="ml">Select All</span><span class="kb">Cmd+A</span></button><button class="mi" role="menuitem" data-act="delete" data-need="sel"><span class="ml">Delete</span><span class="kb">Del</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">View</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="zoomIn"><span class="ml">Zoom In</span><span class="kb">Cmd+=</span></button><button class="mi" role="menuitem" data-act="zoomOut"><span class="ml">Zoom Out</span><span class="kb">Cmd+-</span></button><button class="mi" role="menuitem" data-act="fit"><span class="ml">Zoom to Page</span><span class="kb">Cmd+0</span></button><button class="mi" role="menuitem" data-act="fitAll"><span class="ml">Zoom to All</span></button><hr class="msep"><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="showRulers"><span class="ml">Rulers</span></button><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="showGrid"><span class="ml">Grid</span></button><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="snapGrid"><span class="ml">Snap to Grid</span></button><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="snapPage"><span class="ml">Snap to Page</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Layout</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="pageSetup"><span class="ml">Page Setup…</span></button><button class="mi" role="menuitem" data-act="addLayer"><span class="ml">Add Layer</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Object</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="group" data-need="sel2"><span class="ml">Group</span><span class="kb">Cmd+G</span></button><button class="mi" role="menuitem" data-act="ungroup" data-need="group"><span class="ml">Ungroup</span><span class="kb">Cmd+Shift+G</span></button><button class="mi" role="menuitem" data-act="combine" data-need="paths2"><span class="ml">Combine</span></button><hr class="msep"><div class="sub"><button class="mi subt" aria-haspopup="true" aria-expanded="false"><span class="ml">Order</span><span class="arr" aria-hidden="true">&#9656;</span></button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="front" data-need="sel"><span class="ml">To Front</span><span class="kb">Cmd+Shift+]</span></button><button class="mi" role="menuitem" data-act="forward" data-need="sel"><span class="ml">Forward One</span><span class="kb">Cmd+]</span></button><button class="mi" role="menuitem" data-act="backward" data-need="sel"><span class="ml">Back One</span><span class="kb">Cmd+[</span></button><button class="mi" role="menuitem" data-act="back" data-need="sel"><span class="ml">To Back</span><span class="kb">Cmd+Shift+[</span></button></div></div><div class="sub"><button class="mi subt" aria-haspopup="true" aria-expanded="false"><span class="ml">Shaping</span><span class="arr" aria-hidden="true">&#9656;</span></button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="weld" data-need="sel2"><span class="ml">Weld</span></button><button class="mi" role="menuitem" data-act="trim" data-need="sel2"><span class="ml">Trim</span></button><button class="mi" role="menuitem" data-act="intersect" data-need="sel2"><span class="ml">Intersect</span></button><button class="mi" role="menuitem" data-act="exclude" data-need="sel2"><span class="ml">Exclude</span></button></div></div><div class="sub"><button class="mi subt" aria-haspopup="true" aria-expanded="false"><span class="ml">Align and Distribute</span><span class="arr" aria-hidden="true">&#9656;</span></button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="alignL" data-need="sel2"><span class="ml">Align Left</span></button><button class="mi" role="menuitem" data-act="alignCH" data-need="sel2"><span class="ml">Center Horizontally</span></button><button class="mi" role="menuitem" data-act="alignR" data-need="sel2"><span class="ml">Align Right</span></button><button class="mi" role="menuitem" data-act="alignT" data-need="sel2"><span class="ml">Align Top</span></button><button class="mi" role="menuitem" data-act="alignCV" data-need="sel2"><span class="ml">Center Vertically</span></button><button class="mi" role="menuitem" data-act="alignB" data-need="sel2"><span class="ml">Align Bottom</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="distH" data-need="sel3"><span class="ml">Distribute Horizontally</span></button><button class="mi" role="menuitem" data-act="distV" data-need="sel3"><span class="ml">Distribute Vertically</span></button></div></div><hr class="msep"><button class="mi" role="menuitem" data-act="flipH" data-need="sel"><span class="ml">Mirror Horizontal</span></button><button class="mi" role="menuitem" data-act="flipV" data-need="sel"><span class="ml">Mirror Vertical</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="toCurves" data-need="sel"><span class="ml">Convert to Curves</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Bitmaps</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="toBitmapPanel" data-need="bitmapable"><span class="ml">Convert to Bitmap…</span></button><button class="mi" role="menuitem" data-act="tracePanel" data-need="raster"><span class="ml">Trace Bitmap…</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Text</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="textTool"><span class="ml">Text Tool</span><span class="kb">T</span></button><button class="mi" role="menuitem" data-act="editText" data-need="text1"><span class="ml">Edit Text</span></button><button class="mi" role="menuitem" data-act="toCurves" data-need="text"><span class="ml">Convert to Curves</span></button></div></div></nav>
+  <nav id="menubar" aria-label="Menu"><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">File</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="new"><span class="ml">New</span><span class="kb">Cmd+N</span></button><button class="mi" role="menuitem" data-act="open"><span class="ml">Open…</span><span class="kb">Cmd+O</span></button><button class="mi" role="menuitem" data-act="save"><span class="ml">Save</span><span class="kb">Cmd+S</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="importFile"><span class="ml">Import…</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="exportSvgDlg"><span class="ml">Export SVG…</span></button><button class="mi" role="menuitem" data-act="exportPngDlg"><span class="ml">Export PNG…</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Edit</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="undo" data-need="undo"><span class="ml">Undo</span><span class="kb">Cmd+Z</span></button><button class="mi" role="menuitem" data-act="redo" data-need="redo"><span class="ml">Redo</span><span class="kb">Cmd+Shift+Z</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="cut" data-need="sel"><span class="ml">Cut</span><span class="kb">Cmd+X</span></button><button class="mi" role="menuitem" data-act="copy" data-need="sel"><span class="ml">Copy</span><span class="kb">Cmd+C</span></button><button class="mi" role="menuitem" data-act="paste" data-need="paste"><span class="ml">Paste</span><span class="kb">Cmd+V</span></button><button class="mi" role="menuitem" data-act="duplicate" data-need="sel"><span class="ml">Duplicate</span><span class="kb">Cmd+D</span></button><button class="mi" role="menuitem" data-act="stepRepeat" data-need="sel"><span class="ml">Step and Repeat…</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="selectAll"><span class="ml">Select All</span><span class="kb">Cmd+A</span></button><button class="mi" role="menuitem" data-act="delete" data-need="sel"><span class="ml">Delete</span><span class="kb">Del</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">View</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="zoomIn"><span class="ml">Zoom In</span><span class="kb">Cmd+=</span></button><button class="mi" role="menuitem" data-act="zoomOut"><span class="ml">Zoom Out</span><span class="kb">Cmd+-</span></button><button class="mi" role="menuitem" data-act="fit"><span class="ml">Zoom to Page</span><span class="kb">Cmd+0</span></button><button class="mi" role="menuitem" data-act="fitAll"><span class="ml">Zoom to All</span></button><hr class="msep"><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="showRulers"><span class="ml">Rulers</span></button><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="showGrid"><span class="ml">Grid</span></button><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="snapGrid"><span class="ml">Snap to Grid</span></button><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="snapPage"><span class="ml">Snap to Page</span></button><hr class="msep"><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="showGuides"><span class="ml">Guides</span></button><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="snapGuides"><span class="ml">Snap to Guides</span></button><button class="mi" role="menuitemcheckbox" aria-checked="false" data-tog="lockGuides"><span class="ml">Lock Guides</span></button><button class="mi" role="menuitem" data-act="clearGuides"><span class="ml">Clear Guides</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Layout</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="pageSetup"><span class="ml">Page Setup…</span></button><button class="mi" role="menuitem" data-act="addLayer"><span class="ml">Add Layer</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Object</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="group" data-need="sel2"><span class="ml">Group</span><span class="kb">Cmd+G</span></button><button class="mi" role="menuitem" data-act="ungroup" data-need="group"><span class="ml">Ungroup</span><span class="kb">Cmd+Shift+G</span></button><button class="mi" role="menuitem" data-act="combine" data-need="paths2"><span class="ml">Combine</span></button><hr class="msep"><div class="sub"><button class="mi subt" aria-haspopup="true" aria-expanded="false"><span class="ml">Order</span><span class="arr" aria-hidden="true">&#9656;</span></button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="front" data-need="sel"><span class="ml">To Front</span><span class="kb">Cmd+Shift+]</span></button><button class="mi" role="menuitem" data-act="forward" data-need="sel"><span class="ml">Forward One</span><span class="kb">Cmd+]</span></button><button class="mi" role="menuitem" data-act="backward" data-need="sel"><span class="ml">Back One</span><span class="kb">Cmd+[</span></button><button class="mi" role="menuitem" data-act="back" data-need="sel"><span class="ml">To Back</span><span class="kb">Cmd+Shift+[</span></button></div></div><div class="sub"><button class="mi subt" aria-haspopup="true" aria-expanded="false"><span class="ml">Shaping</span><span class="arr" aria-hidden="true">&#9656;</span></button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="weld" data-need="sel2"><span class="ml">Weld</span></button><button class="mi" role="menuitem" data-act="trim" data-need="sel2"><span class="ml">Trim</span></button><button class="mi" role="menuitem" data-act="intersect" data-need="sel2"><span class="ml">Intersect</span></button><button class="mi" role="menuitem" data-act="exclude" data-need="sel2"><span class="ml">Exclude</span></button></div></div><div class="sub"><button class="mi subt" aria-haspopup="true" aria-expanded="false"><span class="ml">Align and Distribute</span><span class="arr" aria-hidden="true">&#9656;</span></button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="alignL" data-need="sel2"><span class="ml">Align Left</span></button><button class="mi" role="menuitem" data-act="alignCH" data-need="sel2"><span class="ml">Center Horizontally</span></button><button class="mi" role="menuitem" data-act="alignR" data-need="sel2"><span class="ml">Align Right</span></button><button class="mi" role="menuitem" data-act="alignT" data-need="sel2"><span class="ml">Align Top</span></button><button class="mi" role="menuitem" data-act="alignCV" data-need="sel2"><span class="ml">Center Vertically</span></button><button class="mi" role="menuitem" data-act="alignB" data-need="sel2"><span class="ml">Align Bottom</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="distH" data-need="sel3"><span class="ml">Distribute Horizontally</span></button><button class="mi" role="menuitem" data-act="distV" data-need="sel3"><span class="ml">Distribute Vertically</span></button></div></div><hr class="msep"><button class="mi" role="menuitem" data-act="flipH" data-need="sel"><span class="ml">Mirror Horizontal</span></button><button class="mi" role="menuitem" data-act="flipV" data-need="sel"><span class="ml">Mirror Vertical</span></button><hr class="msep"><button class="mi" role="menuitem" data-act="toCurves" data-need="sel"><span class="ml">Convert to Curves</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Bitmaps</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="toBitmapPanel" data-need="bitmapable"><span class="ml">Convert to Bitmap…</span></button><button class="mi" role="menuitem" data-act="tracePanel" data-need="raster"><span class="ml">Trace Bitmap…</span></button></div></div><div class="menu"><button class="mtitle" aria-haspopup="true" aria-expanded="false">Text</button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="textTool"><span class="ml">Text Tool</span><span class="kb">T</span></button><button class="mi" role="menuitem" data-act="editText" data-need="text1"><span class="ml">Edit Text</span></button><button class="mi" role="menuitem" data-act="toCurves" data-need="text"><span class="ml">Convert to Curves</span></button></div></div></nav>
   </div>
-  <div id="stdbar" role="toolbar" aria-label="Standard"><button data-act="new" data-tip="New (Cmd+N) — Dokumen baru" aria-label="New"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M12 11v6M9 14h6"/></svg></button><button data-act="open" data-tip="Open (Cmd+O) — Buka file .evodraw" aria-label="Open"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button><button data-act="save" data-tip="Save (Cmd+S) — Simpan dokumen" aria-label="Save"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l3 3v13a1 1 0 01-1 1H5a1 1 0 01-1-1V4a1 1 0 011-1z"/><path d="M8 3v5h7V3"/><path d="M8 21v-7h8v7"/></svg></button><span class="sep"></span><button data-act="cut" data-tip="Cut (Cmd+X) — Potong seleksi ke papan klip" aria-label="Cut"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><path d="M8.5 8.5L19 19M8.5 15.5L19 5"/></svg></button><button data-act="copy" data-tip="Copy (Cmd+C) — Salin seleksi" aria-label="Copy"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="1"/><path d="M16 8V4H4v13h4"/></svg></button><button data-act="paste" data-tip="Paste (Cmd+V) — Tempel dari papan klip" aria-label="Paste"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="1"/><rect x="9" y="2.5" width="6" height="3" rx="1"/><path d="M9 12h6M9 16h6"/></svg></button><span class="sep"></span><button data-act="undo" data-tip="Undo (Cmd+Z) — Urungkan aksi terakhir" aria-label="Undo"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button><button data-act="redo" data-tip="Redo (Cmd+Shift+Z) — Ulangi aksi" aria-label="Redo"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></button><span class="sep"></span><button data-act="importFile" data-tip="Import — Impor file SVG atau gambar PNG/JPG" aria-label="Import"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11M7.5 9.5L12 14l4.5-4.5"/><path d="M4 14v5a2 2 0 002 2h12a2 2 0 002-2v-5"/></svg></button><button data-act="export" data-tip="Export — Ekspor SVG atau PNG" aria-label="Export"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 14v5a2 2 0 002 2h12a2 2 0 002-2v-5"/></svg></button><span class="sep"></span><select id="zoomSel" title="Zoom"><option value="cur" data-cur>100 %</option><option value="page">To Page</option><option value="all">To All</option><option value="25">25 %</option><option value="50">50 %</option><option value="100">100 %</option><option value="200">200 %</option><option value="400">400 %</option></select><span class="sep"></span><button data-tog="showRulers" aria-pressed="false" data-tip="Rulers — Tampilkan penggaris" aria-label="Rulers"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="10"/><path d="M7 7v4M11 7v6M15 7v4M19 7v4"/></svg></button><button data-tog="showGrid" aria-pressed="false" data-tip="Grid — Tampilkan kisi" aria-label="Grid"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16"/><path d="M4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/></svg></button><button data-tog="snapGrid" aria-pressed="false" data-tip="Snap to Grid — Tempel ke kisi" aria-label="Snap to Grid"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v8a7 7 0 0014 0V4"/><path d="M5 4h4v8a3 3 0 006 0V4h4"/></svg></button><button data-tog="snapPage" aria-pressed="false" data-tip="Snap to Page — Tempel ke tepi dan tengah halaman" aria-label="Snap to Page"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="2.2"/></svg></button></div>
+  <div id="stdbar" role="toolbar" aria-label="Standard"><button data-act="new" data-tip="New (Cmd+N) — Dokumen baru" aria-label="New"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M12 11v6M9 14h6"/></svg></button><button data-act="open" data-tip="Open (Cmd+O) — Buka file .evodraw" aria-label="Open"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button><button data-act="save" data-tip="Save (Cmd+S) — Simpan dokumen" aria-label="Save"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l3 3v13a1 1 0 01-1 1H5a1 1 0 01-1-1V4a1 1 0 011-1z"/><path d="M8 3v5h7V3"/><path d="M8 21v-7h8v7"/></svg></button><span class="sep"></span><button data-act="cut" data-tip="Cut (Cmd+X) — Potong seleksi ke papan klip" aria-label="Cut"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><path d="M8.5 8.5L19 19M8.5 15.5L19 5"/></svg></button><button data-act="copy" data-tip="Copy (Cmd+C) — Salin seleksi" aria-label="Copy"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="1"/><path d="M16 8V4H4v13h4"/></svg></button><button data-act="paste" data-tip="Paste (Cmd+V) — Tempel dari papan klip" aria-label="Paste"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="1"/><rect x="9" y="2.5" width="6" height="3" rx="1"/><path d="M9 12h6M9 16h6"/></svg></button><span class="sep"></span><button data-act="undo" data-tip="Undo (Cmd+Z) — Urungkan aksi terakhir" aria-label="Undo"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button><button data-act="redo" data-tip="Redo (Cmd+Shift+Z) — Ulangi aksi" aria-label="Redo"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></button><span class="sep"></span><button data-act="importFile" data-tip="Import — Impor file SVG atau gambar PNG/JPG" aria-label="Import"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11M7.5 9.5L12 14l4.5-4.5"/><path d="M4 14v5a2 2 0 002 2h12a2 2 0 002-2v-5"/></svg></button><button data-act="export" data-tip="Export — Ekspor SVG atau PNG" aria-label="Export"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 14v5a2 2 0 002 2h12a2 2 0 002-2v-5"/></svg></button><span class="sep"></span><select id="zoomSel" title="Zoom"><option value="cur" data-cur>100 %</option><option value="page">To Page</option><option value="all">To All</option><option value="25">25 %</option><option value="50">50 %</option><option value="100">100 %</option><option value="200">200 %</option><option value="400">400 %</option></select><span class="sep"></span><button data-tog="showRulers" aria-pressed="false" data-tip="Rulers — Tampilkan penggaris" aria-label="Rulers"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="10"/><path d="M7 7v4M11 7v6M15 7v4M19 7v4"/></svg></button><button data-tog="showGuides" aria-pressed="false" data-tip="Guides — Tampilkan panduan" aria-label="Guides"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18M9 3v18" stroke-dasharray="2.5 2"/></svg></button><button data-tog="showGrid" aria-pressed="false" data-tip="Grid — Tampilkan kisi" aria-label="Grid"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16"/><path d="M4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/></svg></button><button data-tog="snapGrid" aria-pressed="false" data-tip="Snap to Grid — Tempel ke kisi" aria-label="Snap to Grid"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v8a7 7 0 0014 0V4"/><path d="M5 4h4v8a3 3 0 006 0V4h4"/></svg></button><button data-tog="snapPage" aria-pressed="false" data-tip="Snap to Page — Tempel ke tepi dan tengah halaman" aria-label="Snap to Page"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="2.2"/></svg></button></div>
   <div id="propbar" role="toolbar" aria-label="Property bar" data-ctx="none"><div class="pg" data-show="none"><select id="pbPreset" title="Page size" style="width:auto"><option value="A4">A4</option><option value="A3">A3</option><option value="SQ">1080 × 1080 px</option><option value="HD">1920 × 1080 px</option><option value="custom">Custom</option></select><label class="pbf">W <input type="text" id="pbPgW" inputmode="decimal" style="width:64px"></label><label class="pbf">H <input type="text" id="pbPgH" inputmode="decimal" style="width:64px"></label><button class="pbi" id="pbPortrait" aria-pressed="false" data-tip="Portrait — Halaman tegak" aria-label="Portrait"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="1"/></svg></button><button class="pbi" id="pbLandscape" aria-pressed="false" data-tip="Landscape — Halaman mendatar" aria-label="Landscape"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="1"/></svg></button><select id="pbUnit" title="Units" style="width:auto"><option value="mm">mm</option><option value="cm">cm</option><option value="in">inci</option><option value="px">px</option></select><label class="pbf">Nudge <input type="text" id="pbNudge" inputmode="decimal" style="width:56px"></label><label class="pbf">Dup X <input type="text" id="pbDupX" inputmode="decimal" style="width:56px"></label><label class="pbf">Dup Y <input type="text" id="pbDupY" inputmode="decimal" style="width:56px"></label></div><div class="pg" data-show="sel"><label class="pbf">X <input type="text" id="pbX" inputmode="decimal" style="width:58px"></label><label class="pbf">Y <input type="text" id="pbY" inputmode="decimal" style="width:58px"></label><label class="pbf">W <input type="text" id="pbW" inputmode="decimal" style="width:58px"></label><label class="pbf">H <input type="text" id="pbH" inputmode="decimal" style="width:58px"></label></div><div class="pg" data-show="one"><button class="pbi tog" id="pbLock" data-tip="Lock ratio — Kunci rasio saat mengubah W/H" aria-label="Lock ratio" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></button><label class="pbf">W % <input type="text" id="pbScW" inputmode="decimal" style="width:46px"></label><label class="pbf">H % <input type="text" id="pbScH" inputmode="decimal" style="width:46px"></label></div><div class="pg" data-show="sel"><label class="pbf">Rot ° <input type="text" id="pbRot" inputmode="decimal" style="width:46px"></label><button class="pbi" data-act="flipH" data-need="sel" data-tip="Mirror Horizontal — Balik horizontal" aria-label="Mirror Horizontal"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 6L3 18h6z"/><path d="M15 6l6 12h-6z"/></svg></button><button class="pbi" data-act="flipV" data-need="sel" data-tip="Mirror Vertical — Balik vertikal" aria-label="Mirror Vertical"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18" stroke-dasharray="2 2"/><path d="M6 9h12L12 3z"/><path d="M6 15h12l-6 6z"/></svg></button></div><div class="pg" data-show="one"><label class="pbf">Outline <input type="text" id="pbStroke" inputmode="decimal" style="width:46px"></label></div><div class="pg" data-show="sel"><button class="pbi" data-act="front" data-need="sel" data-tip="To Front (Cmd+Shift+]) — Ke depan" aria-label="To Front"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="1"/><path d="M12 3v5M9 6l3-3 3 3"/></svg></button><button class="pbi" data-act="back" data-need="sel" data-tip="To Back (Cmd+Shift+[) — Ke belakang" aria-label="To Back"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="10" rx="1"/><path d="M12 21v-5M9 18l3 3 3-3"/></svg></button><button class="pbi" data-act="toCurves" data-need="sel" data-tip="Convert to Curves — Ubah ke kurva" aria-label="Convert to Curves"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18C9 6 15 18 20 6"/><rect x="2.5" y="16.5" width="3" height="3" fill="currentColor" stroke="none"/><rect x="18.5" y="4.5" width="3" height="3" fill="currentColor" stroke="none"/></svg></button></div><div class="pg" data-show="multi"><button class="pbi" data-act="group" data-need="sel2" data-tip="Group (Cmd+G) — Grup objek terpilih" aria-label="Group"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" stroke-dasharray="2 2"/><rect x="6.5" y="6.5" width="5" height="5" fill="currentColor"/><rect x="12.5" y="12.5" width="5" height="5"/></svg></button><button class="pbi" data-act="ungroup" data-need="group" data-tip="Ungroup (Cmd+Shift+G) — Lepas grup" aria-label="Ungroup"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="13" width="8" height="8"/><path d="M13 7h-2M11 13v-2" stroke-dasharray="1.5 1.5"/></svg></button><button class="pbi" data-act="combine" data-need="paths2" data-tip="Combine — Gabung jadi compound path" aria-label="Combine"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h18v18H3z M7 7v10h10V7z" fill="currentColor" fill-rule="evenodd" stroke="none"/></svg></button></div><div class="pg" data-show="multi"><button class="pbi" data-act="weld" data-need="sel2" data-tip="Weld — Gabung bentuk (unite)" aria-label="Weld"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h11v7h7v11h-11v-7h-7z" fill="currentColor" fill-opacity=".35" stroke="none"/><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/></svg></button><button class="pbi" data-act="trim" data-need="sel2" data-tip="Trim — Potong: objek teratas memotong yang lain" aria-label="Trim"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h11v7h-4v4h-7z" fill="currentColor" fill-opacity=".35" stroke="none"/><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/></svg></button><button class="pbi" data-act="intersect" data-need="sel2" data-tip="Intersect — Irisan" aria-label="Intersect"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 10h4v4h-4z" fill="currentColor" fill-opacity=".35" stroke="none"/><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/></svg></button><button class="pbi" data-act="exclude" data-need="sel2" data-tip="Exclude — Eksklusi" aria-label="Exclude"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h11v7h-4v4h-7z M14 10h7v11h-11v-4h4z" fill="currentColor" fill-opacity=".35" stroke="none"/><rect x="3" y="3" width="11" height="11"/><rect x="10" y="10" width="11" height="11"/></svg></button></div><div class="pg" data-show="multi"><div class="menu pbpop" id="pbAlignMenu"><button class="mtitle pbi" data-need="sel2" data-tip="Align — Rata objek" aria-label="Align" aria-haspopup="true" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3v18"/><rect x="7" y="5" width="12" height="4"/><rect x="7" y="13" width="7" height="4"/></svg></button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="alignL" data-need="sel2"><span class="ml">Align Left</span></button><button class="mi" role="menuitem" data-act="alignCH" data-need="sel2"><span class="ml">Center Horizontally</span></button><button class="mi" role="menuitem" data-act="alignR" data-need="sel2"><span class="ml">Align Right</span></button><button class="mi" role="menuitem" data-act="alignT" data-need="sel2"><span class="ml">Align Top</span></button><button class="mi" role="menuitem" data-act="alignCV" data-need="sel2"><span class="ml">Center Vertically</span></button><button class="mi" role="menuitem" data-act="alignB" data-need="sel2"><span class="ml">Align Bottom</span></button></div></div><div class="menu pbpop" id="pbDistrMenu"><button class="mtitle pbi" data-need="sel3" data-tip="Distribute — Distribusi objek" aria-label="Distribute" aria-haspopup="true" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18M21 3v18"/><rect x="9" y="7" width="6" height="10"/></svg></button><div class="dd" role="menu"><button class="mi" role="menuitem" data-act="distH" data-need="sel3"><span class="ml">Distribute Horizontally</span></button><button class="mi" role="menuitem" data-act="distV" data-need="sel3"><span class="ml">Distribute Vertically</span></button></div></div></div><div class="pg" data-show="rect"><label class="pbf">Corner radius <input type="text" id="pbRadius" inputmode="decimal" style="width:46px"></label></div><div class="pg" data-show="sides"><label class="pbf">Sides <input type="text" id="pbSides" inputmode="decimal" style="width:40px"></label></div><div class="pg" data-show="text"><select id="pbFont" title="Font" style="width:116px"></select><label class="pbf">Size <input type="text" id="pbSize" inputmode="decimal" style="width:40px"></label><button class="pbi tog" id="pbBold" aria-pressed="false" data-tip="Bold (B) — Tebal" aria-label="Bold"><b>B</b></button><button class="pbi tog" id="pbItalic" aria-pressed="false" data-tip="Italic (I) — Miring" aria-label="Italic"><i>I</i></button><select id="pbAlign" title="Alignment" style="width:auto"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></div><div class="pg" data-show="raster"><button class="pbtxt" id="pbTrace" data-tip="Trace Bitmap — Lacak gambar raster ke vektor" aria-label="Trace Bitmap">Trace Bitmap</button></div></div>
 </header>
 
@@ -247,6 +261,9 @@ body.no-rulers #rulH,body.no-rulers #rulV{display:none}
 
   <canvas id="rulH" aria-hidden="true"></canvas>
   <canvas id="rulV" aria-hidden="true"></canvas>
+  <div id="rulCorner" title="Drag: move the ruler origin. Double-click: reset it" aria-hidden="true"></div>
+  <div id="rulMarkH" class="rulmark" hidden></div>
+  <div id="rulMarkV" class="rulmark" hidden></div>
   <main id="stage" data-tool="select">
     <div id="page"></div>
     <canvas id="main"></canvas>
@@ -486,6 +503,13 @@ body.no-rulers #rulH,body.no-rulers #rulV{display:none}
 
 <input type="file" id="fileOpen" accept=".evodraw,application/json" hidden>
 <input type="file" id="fileImport" accept=".svg,.png,.jpg,.jpeg,image/svg+xml,image/png,image/jpeg" hidden>
+<div id="gdDlg" class="modal" hidden>
+  <div class="exbox" role="dialog" aria-modal="true" aria-labelledby="gdTitle">
+    <h2 id="gdTitle">Guide</h2>
+    <label><span id="gdLabel">Position</span> <input type="text" id="gdPos" inputmode="decimal"></label>
+    <div class="exbtns"><button id="gdCancel">Cancel</button><button id="gdOk">OK</button></div>
+  </div>
+</div>
 <div id="exDlg" class="modal" hidden>
   <div class="exbox" role="dialog" aria-modal="true" aria-labelledby="exTitle">
     <h2 id="exTitle">Export</h2>
@@ -498,6 +522,7 @@ body.no-rulers #rulH,body.no-rulers #rulV{display:none}
     <div class="exbtns"><button id="exCancel">Cancel</button><button id="exGo">Export</button></div>
   </div>
 </div>
+<div id="guideTip" role="status" hidden></div>
 <script>
 /*
 	imagetracer.js version 1.2.6
@@ -1810,12 +1835,49 @@ var S = {
   pen: null,
   textEdit: null,
   marquee: null,
-  guide: null
+  // Guides (not objects): positions in project px. o = ruler origin, page top-left by default.
+  guides: { h: [], v: [] },
+  origin: { x: 0, y: 0 },
+  showGuides: true, snapGuides: true, lockGuides: false,
+  guideSel: null,        // {dir, idx} of the selected guide, shown red
+  gdrag: null,           // guide being dragged or created: {dir, idx, pos, over, isNew}
+  gdEdit: null,          // guide open in the exact-position dialog
+  pointerVP: null        // pointer in stage coordinates, for the ruler cursor marks
 };
 var G = null;          // active pointer gesture {drag(e), up(e)}
 var touchInput = false; // true once a touch has been seen: hit areas grow for fingers
-var dpr = window.devicePixelRatio || 1;
+var dpr = window.devicePixelRatio || 1;   // device pixels per CSS pixel; kept in step with the screen
+var RUL = 22;          // ruler thickness, CSS px (same as --rul in app.css)
 var ov, ovCtx, ovPending = false, saveTimer = null;
+
+// Canvas backing-store size for a CSS size. Paper.js truncates the same way, so the layers line up.
+function devPx(css) { return Math.floor(css * dpr); }
+// Centre of a 1-device-pixel line on the device pixel that covers CSS position v (crisp, half-pixel offset).
+function pixelLine(v) { return (Math.floor(v * dpr) + 0.5) / dpr; }
+// Centre of a wd-device-pixel line: odd widths are centred on a pixel, even ones on a pixel edge.
+function wideLine(v, wd) { return wd % 2 ? pixelLine(v) : Math.round(v * dpr) / dpr; }
+
+// Paper.js reads devicePixelRatio once, at setup. When the window moves to another screen or the
+// browser zoom changes, the main canvas, the overlay and both rulers are re-sized to the new ratio.
+function syncDpr() {
+  var d = window.devicePixelRatio || 1;
+  if (d === dpr) return;
+  dpr = d;
+  paper.view._pixelRatio = d;
+  var vs = paper.view.viewSize;
+  paper.view._setElementSize(vs.width, vs.height);
+  paper.view._needsUpdate = true;
+  resizeStage();
+  paper.view.update();
+}
+var dprMedia = null;
+function watchDpr() {
+  if (!window.matchMedia) return;
+  dprMedia = window.matchMedia('(resolution: ' + (window.devicePixelRatio || 1) + 'dppx)');
+  var again = function () { syncDpr(); watchDpr(); };
+  if (dprMedia.addEventListener) dprMedia.addEventListener('change', again, { once: true });
+  else dprMedia.addListener(again);
+}
 
 function $(s) { return document.querySelector(s); }
 function $$(s) { return Array.prototype.slice.call(document.querySelectorAll(s)); }
@@ -1891,13 +1953,26 @@ function snapshot() {
   return JSON.stringify({
     w: S.pageW, h: S.pageH,
     a: layers().indexOf(activeLayer()),
-    j: paper.project.exportJSON({ asString: true })
+    j: paper.project.exportJSON({ asString: true }),
+    g: guideState()
   });
+}
+// Guides and the ruler origin, as stored in snapshots and .evodraw files.
+function guideState() {
+  return { h: S.guides.h.slice(), v: S.guides.v.slice(), o: [S.origin.x, S.origin.y] };
+}
+function setGuideState(g) {
+  g = g || {};   // files saved before guides existed have none
+  S.guides = { h: (g.h || []).slice(), v: (g.v || []).slice() };
+  S.origin = g.o ? { x: Number(g.o[0]) || 0, y: Number(g.o[1]) || 0 } : { x: 0, y: 0 };
+  S.guideSel = null;
+  S.gdrag = null;
 }
 function restore(str) {
   var s = JSON.parse(str);
   S.pen = null; S.textEdit && cancelText(); S.node = { path: null, seg: -1 };
   setSelectionRaw([]);
+  setGuideState(s.g);
   var keep = new paper.Layer();
   layers().forEach(function (l) { if (l !== keep) l.remove(); });
   paper.project.importJSON(s.j);
@@ -1995,6 +2070,7 @@ function setTool(t) {
   if (S.textEdit) commitText();
   G = null;
   S.tool = t;
+  S.guideSel = null;
   if (t !== 'node') S.node = { path: null, seg: -1 };
   else {
     var one = S.selection.length === 1 && isPath(S.selection[0]) ? S.selection[0] : null;
@@ -2078,12 +2154,12 @@ function resizeStage() {
   var st = $('#stage');
   var w = Math.max(10, st.clientWidth), h = Math.max(10, st.clientHeight);
   paper.view.viewSize = new paper.Size(w, h);
-  ov.width = Math.round(w * dpr);
-  ov.height = Math.round(h * dpr);
+  ov.width = devPx(w);
+  ov.height = devPx(h);
   ov.style.width = w + 'px';
   ov.style.height = h + 'px';
-  sizeRuler($('#rulH'), w, 18);
-  sizeRuler($('#rulV'), 18, h);
+  sizeRuler($('#rulH'), w, RUL);
+  sizeRuler($('#rulV'), RUL, h);
   updatePage();
   requestOverlay();
 }
@@ -2212,50 +2288,138 @@ function wireScrollbars() {
 
 /* ---------- overlay (selection, handles, grid; never exported) ---------- */
 function sizeRuler(cv, w, h) {
-  cv.width = Math.round(w * dpr);
-  cv.height = Math.round(h * dpr);
+  cv.width = devPx(w);
+  cv.height = devPx(h);
   cv.style.width = w + 'px';
   cv.style.height = h + 'px';
 }
-// Rulers run in the current unit, origin at the page's top-left corner, and follow pan and zoom.
-var RULER_STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+/* ---------- rulers ----------
+ * Values are measured from the ruler origin (S.origin, the page's top-left corner by default).
+ * The label step and the graduation step are both "nice" numbers of the current unit: the label step is the
+ * first one that leaves LABEL_PX between labels, the graduation is the finest divisor of it that is still
+ * at least GRAD_PX apart on screen. Ticks are at toView(origin + value), so they sit exactly on their value.
+ * The canvas holds only ticks and labels (transparent elsewhere); the light background is CSS on the element.
+ */
+var RULER_NICE = {
+  mm: [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000],
+  cm: [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000],
+  in: [1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 5, 10, 20, 50, 100, 200, 500],
+  px: [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]
+};
+var LABEL_PX = 56, GRAD_PX = 3;
+var TICK_LEN = { major: 12, medium: 8, minor: 4 };   // from the ruler's inner edge, CSS px
+var RULER_FONT = '11px ui-monospace,Menlo,Consolas,monospace';   // monospace: digits line up
+
+function rulerStep(unit, perUnit) {
+  var list = RULER_NICE[unit], L = list[list.length - 1], i, m = null;
+  for (i = 0; i < list.length; i++) { if (list[i] * perUnit >= LABEL_PX) { L = list[i]; break; } }
+  for (i = 0; i < list.length; i++) {
+    var v = list[i];
+    if (v >= L) break;
+    var q = L / v;
+    if (Math.abs(q - Math.round(q)) > 1e-9) continue;   // graduations must divide the label step exactly
+    if (v * perUnit >= GRAD_PX) { m = v; break; }
+  }
+  if (m === null) m = L;
+  return { L: L, m: m, r: Math.round(L / m) };
+}
+// Tick class of graduation index idx: 0 major (labelled), 1 medium, 2 minor.
+function tickClass(idx, r) {
+  var q = ((idx % r) + r) % r;
+  if (q === 0) return 0;
+  if (r % 2 === 0 && r >= 4 && q % (r / 2) === 0) return 1;
+  return 2;
+}
+function vround(x) { var y = Math.round(x * 1e6) / 1e6; return Math.abs(y) < 1e-9 ? 0 : y; }
+function fmtInch(v) {
+  var a = Math.abs(v), whole = Math.floor(a + 1e-9), eighths = Math.round((a - whole) * 16);
+  var num = eighths, den = 16;
+  while (num && num % 2 === 0 && den > 1) { num /= 2; den /= 2; }
+  var sign = v < 0 ? '-' : '';
+  if (!num) return sign + whole;
+  return sign + (whole ? whole + ' ' : '') + num + '/' + den;
+}
+function rulerLabel(v, unit, L) {
+  if (unit === 'in') return fmtInch(v);
+  if (L >= 1) return String(Math.round(v));
+  return v.toFixed(Math.min(4, Math.ceil(-Math.log10(L) - 1e-9)));
+}
+// Text for a guide value in the current unit, as the rulers show it.
+function unitText(v) {
+  return S.units === 'in' ? fmtInch(v) : String(round(v));
+}
+
 function drawRulers() {
   var rh = $('#rulH'), rv = $('#rulV');
   if (isPhone() || !rh.width) return;
-  var u = UNIT[S.units], perUnit = zoom() * u;       // screen px per ruler unit
-  var step = RULER_STEPS[RULER_STEPS.length - 1];
-  for (var i = 0; i < RULER_STEPS.length; i++) { if (RULER_STEPS[i] * perUnit >= 44) { step = RULER_STEPS[i]; break; } }
-  // Rulers sit at the stage's own top-left, so stage and ruler coordinates match.
-  var vb = paper.view.bounds;
-  var ctxH = rh.getContext('2d'), ctxV = rv.getContext('2d');
-  [[ctxH, rh], [ctxV, rv]].forEach(function (pair) {
-    pair[0].setTransform(dpr, 0, 0, dpr, 0, 0);
-    pair[0].clearRect(0, 0, pair[1].width / dpr, pair[1].height / dpr);
-    pair[0].fillStyle = '#c9ced8';
-    pair[0].font = '9px ui-monospace,Menlo,monospace';
-    pair[0].strokeStyle = '#8a93a3';
-    pair[0].lineWidth = 1;
+  var unit = S.units, perUnit = zoom() * UNIT[unit];
+  var st = rulerStep(unit, perUnit);
+  var o = S.origin, vb = paper.view.bounds;
+  var cH = rh.getContext('2d'), cV = rv.getContext('2d');
+  [cH, cV].forEach(function (c, i) {
+    var cv = i ? rv : rh;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, cv.clientWidth, cv.clientHeight);
+    c.font = RULER_FONT;
+    c.fillStyle = '#1d2129';
+    c.strokeStyle = '#4b5264';
+    c.lineWidth = 1 / dpr;            // one device pixel
+    c.textBaseline = 'alphabetic';
   });
-  var first = Math.floor(toU(vb.left) / step) * step, last = toU(vb.right);
-  var lastV = toU(vb.bottom);
-  ctxH.beginPath();
-  for (var v = first; v <= last + step; v += step) {
-    var sx = Math.round(toView(P(fromU(v), 0)).x) + .5;
-    if (sx < 0 || sx > rh.width / dpr) continue;
-    ctxH.moveTo(sx, 18); ctxH.lineTo(sx, 12);
-    ctxH.fillText(fmt(round(v)), sx + 2, 9);
+  var m = st.m, r = st.r;
+  var endL = rh.clientWidth, endV = rv.clientHeight;
+  var v0 = toU(vb.left - o.x) - m, v1 = toU(vb.right - o.x) + m;
+  var w0 = toU(vb.top - o.y) - m, w1 = toU(vb.bottom - o.y) + m;   // the vertical ruler covers the view's height
+  var last, idx, val, cls, x, y, lbl;
+  // Horizontal ruler: ticks rise from the bottom edge, labels sit to the right of major ticks.
+  cH.beginPath();
+  last = -1e9;
+  for (idx = Math.floor(v0 / m); idx * m <= v1; idx++) {
+    val = vround(idx * m);
+    x = pixelLine(toView(P(o.x + fromU(val), 0)).x);
+    if (x < 0 || x > endL) continue;
+    cls = tickClass(idx, r);
+    cH.moveTo(x, RUL); cH.lineTo(x, RUL - TICK_LEN[['major', 'medium', 'minor'][cls]]);
+    if (cls === 0) {
+      lbl = rulerLabel(val, unit, st.L);
+      var tw = cH.measureText(lbl).width;
+      if (x + 3 >= last + 4) { cH.fillText(lbl, x + 3, 9); last = x + 3 + tw; }
+    }
   }
-  ctxH.stroke();
-  ctxV.beginPath();
-  for (var w = Math.floor(toU(vb.top) / step) * step; w <= lastV + step; w += step) {
-    var sy = Math.round(toView(P(0, fromU(w))).y) + .5;
-    if (sy < 0 || sy > rv.height / dpr) continue;
-    ctxV.moveTo(18, sy); ctxV.lineTo(12, sy);
-    ctxV.save(); ctxV.translate(9, sy + 2); ctxV.rotate(-Math.PI / 2); ctxV.fillText(fmt(round(w)), 0, 0); ctxV.restore();
+  cH.stroke();
+  // Vertical ruler: ticks reach in from the right edge, labels are rotated and read upwards.
+  cV.beginPath();
+  last = -1e9;   // bottom edge of the previous label; labels are drawn downwards
+  for (idx = Math.floor(w0 / m); idx * m <= w1; idx++) {
+    val = vround(idx * m);
+    y = pixelLine(toView(P(0, o.y + fromU(val))).y);
+    if (y < 0 || y > endV) continue;
+    cls = tickClass(idx, r);
+    cV.moveTo(RUL, y); cV.lineTo(RUL - TICK_LEN[['major', 'medium', 'minor'][cls]], y);
+    if (cls === 0) {
+      lbl = rulerLabel(val, unit, st.L);
+      var lw = cV.measureText(lbl).width;
+      if (y - 3 - lw >= last + 2) {
+        cV.save(); cV.translate(9, y - 3); cV.rotate(-Math.PI / 2); cV.fillText(lbl, 0, 0); cV.restore();
+        last = y - 3;
+      }
+    }
   }
-  ctxV.stroke();
+  cV.stroke();
+}
+// Live cursor position on both rulers: a thin red mark, shown while the pointer is over the stage.
+function placeRulerMarks() {
+  var mh = $('#rulMarkH'), mv = $('#rulMarkV'), p = S.pointerVP;
+  var on = !!p && !isPhone() && S.showRulers;
+  mh.hidden = mv.hidden = !on;
+  if (!on) return;
+  // The marks are positioned in the same box as the rulers (#body), so their offset is taken from it.
+  var rc = $('#stage').getBoundingClientRect(), bx = $('#body').getBoundingClientRect();
+  mh.style.left = (rc.left + p.x - bx.left) + 'px';
+  mv.style.top = (rc.top + p.y - bx.top) + 'px';
 }
 function requestOverlay() {
+  if (window.devicePixelRatio !== dpr) syncDpr();   // any redraw also catches a ratio change
   if (ovPending) return;
   ovPending = true;
   requestAnimationFrame(function () { ovPending = false; drawOverlay(); });
@@ -2295,18 +2459,48 @@ function drawOverlay() {
     ctx.setLineDash([]);
   }
   drawRulers();
+  placeRulerMarks();
   updateScrollbars();
-  if (S.guide) {
-    ctx.strokeStyle = '#ff4fa3';
-    ctx.lineWidth = 1;
-    S.guide.forEach(function (g) {
-      ctx.beginPath();
-      var p1 = toView(g[0]), p2 = toView(g[1]);
-      ctx.moveTo(Math.round(p1.x) + .5, Math.round(p1.y) + .5);
-      ctx.lineTo(Math.round(p2.x) + .5, Math.round(p2.y) + .5);
-      ctx.stroke();
+  drawGuides(ctx);
+}
+/* ---------- guides ----------
+ * Guides are not objects: they live in S.guides, never in the Paper project, so export, selection, bounds
+ * and the layers list cannot see them. Drawn on the overlay as 1 CSS px dashed lines that span the stage.
+ */
+var GUIDE_BLUE = '#2f80ff', GUIDE_RED = '#ff2d2d';
+// Every guide to draw, including the one being dragged (at its live position) or created.
+function guideItems() {
+  var out = [], d = S.gdrag;
+  ['h', 'v'].forEach(function (dir) {
+    S.guides[dir].forEach(function (pos, idx) {
+      if (d && !d.isNew && d.dir === dir && d.idx === idx) pos = d.pos;
+      out.push({ dir: dir, idx: idx, pos: pos });
     });
-  }
+  });
+  if (d && d.isNew) out.push({ dir: d.dir, idx: -1, pos: d.pos });
+  return out;
+}
+function drawGuides(ctx) {
+  if (!S.showGuides) return;
+  var items = guideItems();
+  if (!items.length) return;
+  var wd = Math.max(1, Math.round(dpr)), w = ov.width / dpr, h = ov.height / dpr;
+  ctx.lineWidth = wd / dpr;
+  ctx.setLineDash([6, 4]);
+  items.forEach(function (g) {
+    var sel = (S.guideSel && S.guideSel.dir === g.dir && S.guideSel.idx === g.idx) || (S.gdrag && S.gdrag.isNew && g.idx < 0);
+    ctx.strokeStyle = sel ? GUIDE_RED : GUIDE_BLUE;
+    ctx.beginPath();
+    if (g.dir === 'h') {
+      var y = wideLine(toView(P(0, g.pos)).y, wd);
+      ctx.moveTo(0, y); ctx.lineTo(w, y);
+    } else {
+      var x = wideLine(toView(P(g.pos, 0)).x, wd);
+      ctx.moveTo(x, 0); ctx.lineTo(x, h);
+    }
+    ctx.stroke();
+  });
+  ctx.setLineDash([]);
 }
 function drawGrid(ctx) {
   var g = S.gridSize, z = zoom();
@@ -2398,14 +2592,6 @@ function nodeHit(path, vp) {
 }
 
 /* ---------- snapping ---------- */
-function snapAxis(v, targets) {
-  var best = null, bd = 6 / zoom();
-  targets.forEach(function (t) {
-    var d = Math.abs(t - v);
-    if (d < bd) { bd = d; best = t; }
-  });
-  return best;
-}
 function gridTargets(v) {
   var g = S.gridSize, r = Math.round(v / g) * g;
   return [r];
@@ -2416,36 +2602,47 @@ function pageTargets() {
 function pageYTargets() {
   return [0, S.pageH / 2, S.pageH];
 }
+// Guides snap only while they are shown, so nothing snaps to a line the user cannot see.
+function guidesSnap() { return S.snapGuides && S.showGuides; }
+function snapOn() { return S.snapGrid || S.snapPage || guidesSnap(); }
+// Nearest value among the candidates for one coordinate (within 6 screen px), as the delta to add.
+function nearestDelta(vals, axis) {
+  var best = null, bd = 6 / zoom();
+  vals.forEach(function (v) {
+    var cands = [];
+    if (S.snapGrid) cands = cands.concat(gridTargets(v));
+    if (S.snapPage) cands = cands.concat(axis === 'x' ? pageTargets() : pageYTargets());
+    if (guidesSnap()) cands = cands.concat(S.guides[axis === 'x' ? 'v' : 'h']);
+    cands.forEach(function (c) {
+      var d = Math.abs(c - v);
+      if (d < bd) { bd = d; best = c - v; }
+    });
+  });
+  return best;
+}
+// One coordinate pulled onto the nearest guide within 6 screen px (resize: the edge being moved).
+function guideSnap(v, dir) {
+  if (!guidesSnap()) return v;
+  var best = v, bd = 6 / zoom();
+  S.guides[dir].forEach(function (g) {
+    var d = Math.abs(g - v);
+    if (d < bd) { bd = d; best = g; }
+  });
+  return best;
+}
 function snapPoint(p) {
-  if (!S.snapGrid && !S.snapPage) return p;
+  if (!snapOn()) return p;
   var x = p.x, y = p.y, t;
-  var tx = [], ty = [];
-  if (S.snapGrid) { tx = tx.concat(gridTargets(x)); ty = ty.concat(gridTargets(y)); }
-  if (S.snapPage) { tx = tx.concat(pageTargets()); ty = ty.concat(pageYTargets()); }
-  if ((t = snapAxis(x, tx)) !== null) x = t;
-  if ((t = snapAxis(y, ty)) !== null) y = t;
+  if ((t = nearestDelta([x], 'x')) !== null) x += t;
+  if ((t = nearestDelta([y], 'y')) !== null) y += t;
   return P(x, y);
 }
 function snapDelta(b, d) {
-  if (!S.snapGrid && !S.snapPage) return d;
+  if (!snapOn()) return d;
   var nb = R(b.x + d.x, b.y + d.y, b.width, b.height);
-  var dx = 0, dy = 0, t, xs = [nb.left, nb.center.x, nb.right], ys = [nb.top, nb.center.y, nb.bottom];
-  var bestX = null, bestY = null, bdX = 6 / zoom(), bdY = 6 / zoom();
-  xs.forEach(function (x) {
-    var cands = [];
-    if (S.snapGrid) cands = cands.concat(gridTargets(x));
-    if (S.snapPage) cands = cands.concat(pageTargets());
-    cands.forEach(function (c) { if (Math.abs(c - x) < bdX) { bdX = Math.abs(c - x); bestX = c - x; } });
-  });
-  ys.forEach(function (y) {
-    var cands = [];
-    if (S.snapGrid) cands = cands.concat(gridTargets(y));
-    if (S.snapPage) cands = cands.concat(pageYTargets());
-    cands.forEach(function (c) { if (Math.abs(c - y) < bdY) { bdY = Math.abs(c - y); bestY = c - y; } });
-  });
-  if (bestX !== null) dx = bestX;
-  if (bestY !== null) dy = bestY;
-  return P(d.x + dx, d.y + dy);
+  var dx = nearestDelta([nb.left, nb.center.x, nb.right], 'x');
+  var dy = nearestDelta([nb.top, nb.center.y, nb.bottom], 'y');
+  return P(d.x + (dx || 0), d.y + (dy || 0));
 }
 
 /* ---------- styles ---------- */
@@ -2556,6 +2753,13 @@ function onUp(e) {
 function onMove(e) {
   $('#cursor').textContent = 'X: ' + round(e.point.x) + '  Y: ' + round(e.point.y) + ' px';
   if (S.pen && S.pen.path) requestOverlay();
+  hoverGuide(e);
+}
+function hoverGuide(e) {
+  var st = $('#stage'), vp = toView(e.point), hit = null;
+  if (S.tool === 'select' && !S.gdrag && handleAt(vp) < 0 && !pick(e)) hit = guideAt(vp);
+  if (hit) st.setAttribute('data-guide', hit.dir);
+  else st.removeAttribute('data-guide');
 }
 
 function panGesture() {
@@ -2578,6 +2782,7 @@ TOOLS.select = function (e) {
   }
   var item = pick(e);
   if (item) {
+    S.guideSel = null;
     if (isDouble(item)) {
       if (item._class === 'PointText') { beginTextEdit(item, null); return null; }
       if (isPath(item)) { setTool('node'); setSelection([item]); return null; }
@@ -2592,10 +2797,187 @@ TOOLS.select = function (e) {
     refreshAll();
     return moveGesture(e.point, before);
   }
+  var g = guideAt(vp);
+  if (g) return guideGesture(g, e);
   if (!e.modifiers.shift) setSelectionRaw([]);
+  S.guideSel = null;
   refreshAll();
   return marqueeGesture(e.point);
 };
+
+/* ---------- guide interaction ---------- */
+// The guide under a stage point (within 4 px of its line), or null. Locked guides cannot be picked.
+function guideAt(vp) {
+  if (!S.showGuides || S.lockGuides) return null;
+  var best = null, bd = hitPad(4);
+  ['h', 'v'].forEach(function (dir) {
+    S.guides[dir].forEach(function (pos, idx) {
+      var d = dir === 'h' ? Math.abs(toView(P(0, pos)).y - vp.y) : Math.abs(toView(P(pos, 0)).x - vp.x);
+      if (d <= bd) { bd = d; best = { dir: dir, idx: idx }; }
+    });
+  });
+  return best;
+}
+// The position of a guide along its axis for a project point.
+function guidePosAt(dir, pt) { return dir === 'h' ? pt.y : pt.x; }
+// Dropping a guide back on its ruler (the strip outside the stage) deletes it.
+function overRuler(dir, vp) { return dir === 'h' ? vp.y < 0 : vp.x < 0; }
+
+// A press on an existing guide: a click selects it, a drag moves it, a double click opens the position dialog.
+function guideGesture(hit, e) {
+  var dbl = isDouble('guide:' + hit.dir + ':' + hit.idx);
+  S.guideSel = { dir: hit.dir, idx: hit.idx };
+  if (dbl) { openGuideDialog(hit.dir, hit.idx); return null; }
+  var before = snapshot();
+  var dir = hit.dir, idx = hit.idx;
+  var grab = S.guides[dir][idx] - guidePosAt(dir, e.point);   // keep the grab point, so the guide does not jump
+  S.gdrag = { dir: dir, idx: idx, pos: S.guides[dir][idx], over: false, isNew: false };
+  refreshAll();
+  return {
+    drag: function (ev) {
+      var vp = toView(ev.point);
+      S.gdrag.pos = guidePosAt(dir, ev.point) + grab;
+      S.gdrag.over = overRuler(dir, vp);
+      showGuideTip(dir, S.gdrag.pos, vp, S.gdrag.over);
+      requestOverlay();
+    },
+    up: function () { guideCommit(dir, idx, S.gdrag ? S.gdrag.pos : null, S.gdrag ? S.gdrag.over : false, before); }
+  };
+}
+// Ends a guide gesture. idx -1 creates a guide, anything else moves or deletes that guide.
+function guideCommit(dir, idx, pos, over, before) {
+  var list = S.guides[dir];
+  if (idx < 0) { if (!over && pos !== null) list.push(pos); }
+  else if (over) { list.splice(idx, 1); S.guideSel = null; }
+  else if (pos !== null) list[idx] = pos;
+  S.gdrag = null;
+  hideGuideTip();
+  commitGesture(before);
+  refreshAll();
+}
+function guideTipValue(dir, pos) {
+  var o = S.origin[dir === 'h' ? 'y' : 'x'];
+  return (dir === 'h' ? 'Y ' : 'X ') + unitText(toU(pos - o)) + ' ' + S.units;
+}
+function showGuideTip(dir, pos, vp, over) {
+  var tip = $('#guideTip'), rc = $('#stage').getBoundingClientRect();
+  tip.textContent = guideTipValue(dir, pos) + (over ? '  (release on ruler to delete)' : '');
+  tip.style.left = (rc.left + vp.x + 16) + 'px';
+  tip.style.top = (rc.top + vp.y + 16) + 'px';
+  tip.hidden = false;
+}
+function hideGuideTip() { $('#guideTip').hidden = true; }
+
+function deleteGuideSel() {
+  var g = S.guideSel, list = g ? S.guides[g.dir] : null;
+  S.guideSel = null;
+  if (!list || S.lockGuides || g.idx >= list.length) { refreshAll(); return; }
+  mutate(function () { list.splice(g.idx, 1); });
+}
+function clearGuides() {
+  mutate(function () { S.guides = { h: [], v: [] }; S.guideSel = null; });
+}
+
+// Exact position: the value is taken from the ruler origin, in the current unit, as the rulers show it.
+function openGuideDialog(dir, idx) {
+  if (S.lockGuides) return;
+  S.gdEdit = { dir: dir, idx: idx };
+  var o = S.origin[dir === 'h' ? 'y' : 'x'];
+  $('#gdTitle').textContent = dir === 'h' ? 'Horizontal guide' : 'Vertical guide';
+  $('#gdLabel').textContent = (dir === 'h' ? 'Y' : 'X') + ' position (' + S.units + ', from ruler origin)';
+  $('#gdPos').value = String(round(toU(S.guides[dir][idx] - o)));
+  $('#gdDlg').hidden = false;
+  $('#gdPos').focus();
+  $('#gdPos').select();
+}
+function closeGuideDialog() {
+  $('#gdDlg').hidden = true;
+  S.gdEdit = null;
+  // Leave no focus in the hidden field, or it would swallow Ctrl+Z and the other shortcuts.
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+}
+function applyGuideDialog() {
+  var e = S.gdEdit, v = parseNum($('#gdPos').value);
+  closeGuideDialog();
+  if (!e || v === null) return;
+  var o = S.origin[e.dir === 'h' ? 'y' : 'x'];
+  mutate(function () { S.guides[e.dir][e.idx] = fromU(v) + o; });
+}
+function wireGuideDialog() {
+  $('#gdOk').addEventListener('click', applyGuideDialog);
+  $('#gdCancel').addEventListener('click', closeGuideDialog);
+  $('#gdDlg').addEventListener('click', function (ev) { if (ev.target === this) closeGuideDialog(); });
+  $('#gdPos').addEventListener('keydown', function (ev) {
+    ev.stopPropagation();
+    if (ev.key === 'Enter') { ev.preventDefault(); applyGuideDialog(); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); closeGuideDialog(); }
+  });
+}
+
+// Rulers: drag from the top ruler for a horizontal guide, from the left ruler for a vertical one,
+// and drag the corner box to move the origin (double click resets it).
+function wireRulers() {
+  $('#rulH').addEventListener('pointerdown', function (ev) { rulerGuideDrag('h', ev); });
+  $('#rulV').addEventListener('pointerdown', function (ev) { rulerGuideDrag('v', ev); });
+  $('#rulCorner').addEventListener('pointerdown', cornerOriginDrag);
+  $('#rulCorner').addEventListener('dblclick', function () {
+    mutate(function () { S.origin = { x: 0, y: 0 }; });
+  });
+}
+// Stage pointer position feeds the live cursor marks on both rulers.
+function wireStagePointer() {
+  var st = $('#stage');
+  st.addEventListener('pointermove', function (ev) { S.pointerVP = stageVP(ev.clientX, ev.clientY); requestOverlay(); });
+  st.addEventListener('pointerleave', function () { S.pointerVP = null; requestOverlay(); });
+}
+
+// A press on a ruler starts a new guide that follows the pointer until release.
+function rulerGuideDrag(dir, ev) {
+  if (ev.button || isPhone()) return;
+  ev.preventDefault();
+  var before = snapshot();
+  var g = { dir: dir, idx: -1, pos: 0, over: true, isNew: true };
+  function track(e) {
+    var vp = stageVP(e.clientX, e.clientY);
+    g.over = overRuler(dir, vp);
+    g.pos = guidePosAt(dir, paper.view.viewToProject(vp));
+    S.gdrag = g;
+    showGuideTip(dir, g.pos, vp, g.over);
+    requestOverlay();
+  }
+  function stop(e, cancelled) {
+    window.removeEventListener('pointermove', track);
+    window.removeEventListener('pointerup', stop);
+    window.removeEventListener('pointercancel', stop);
+    if (cancelled) g.over = true;
+    guideCommit(dir, -1, g.pos, g.over, before);
+  }
+  track(ev);
+  window.addEventListener('pointermove', track);
+  window.addEventListener('pointerup', stop);
+  window.addEventListener('pointercancel', function (e) { stop(e, true); });
+}
+// The corner box moves the ruler origin; a double click puts it back on the page's top-left corner.
+function cornerOriginDrag(ev) {
+  if (ev.button || isPhone()) return;
+  ev.preventDefault();
+  var before = snapshot();
+  function track(e) {
+    var pt = paper.view.viewToProject(stageVP(e.clientX, e.clientY));
+    S.origin = { x: pt.x, y: pt.y };
+    requestOverlay();
+  }
+  function stop() {
+    window.removeEventListener('pointermove', track);
+    window.removeEventListener('pointerup', stop);
+    window.removeEventListener('pointercancel', stop);
+    commitGesture(before);
+    refreshAll();
+  }
+  window.addEventListener('pointermove', track);
+  window.addEventListener('pointerup', stop);
+  window.addEventListener('pointercancel', stop);
+}
 
 function moveGesture(origin, before) {
   var sel = S.selection.slice();
@@ -2653,7 +3035,7 @@ function resizeGesture(h, before) {
   var ratio = B0.height > 0 ? B0.width / B0.height : 1;
   return {
     drag: function (e) {
-      var p = e.point;
+      var p = P(hl || hr ? guideSnap(e.point.x, 'v') : e.point.x, ht || hb ? guideSnap(e.point.y, 'h') : e.point.y);
       var l = B0.left, r = B0.right, t = B0.top, b = B0.bottom;
       if (e.modifiers.alt) {
         if (hl || hr) { var hw = Math.max(0.5, Math.abs(p.x - cen.x)); l = cen.x - hw; r = cen.x + hw; }
@@ -3824,7 +4206,7 @@ function stamp() {
 }
 function saveFile() {
   var s = JSON.parse(snapshot());
-  var doc = { format: 'evodraw', version: 1, page: { width: s.w, height: s.h }, activeLayer: s.a, project: s.j };
+  var doc = { format: 'evodraw', version: 1, page: { width: s.w, height: s.h }, activeLayer: s.a, project: s.j, guides: s.g };
   download('evodraw-' + stamp() + '.evodraw', new Blob([JSON.stringify(doc)], { type: 'application/json' }));
   setHint('Disimpan sebagai .evodraw');
 }
@@ -3835,7 +4217,7 @@ function openFile(file) {
       var doc = JSON.parse(rd.result);
       if (doc.format !== 'evodraw' || typeof doc.project !== 'string') throw new Error('format');
       mutate(function () {
-        restore(JSON.stringify({ w: doc.page.width, h: doc.page.height, a: doc.activeLayer, j: doc.project }));
+        restore(JSON.stringify({ w: doc.page.width, h: doc.page.height, a: doc.activeLayer, j: doc.project, g: doc.guides }));
       });
       fitPage();
       setHint('Dibuka: ' + file.name);
@@ -3989,6 +4371,7 @@ var ACTIONS = {
   zoomOut: function () { zoomCenter(0.8); },
   fit: fitPage,
   fitAll: fitAll,
+  clearGuides: clearGuides,
   pageSetup: function () { setSelectionRaw([]); refreshAll(); revealPanel('secPage', 'pgPreset'); },
   addLayer: addLayer,
   textTool: function () { setTool('text'); },
@@ -4477,7 +4860,8 @@ function wireKeys() {
     }
     if (k === 'Delete' || k === 'Backspace') {
       ev.preventDefault();
-      if (S.tool === 'node' && S.node.seg >= 0) nodeAction('del');
+      if (S.guideSel) deleteGuideSel();
+      else if (S.tool === 'node' && S.node.seg >= 0) nodeAction('del');
       else deleteSel();
       return;
     }
@@ -4490,7 +4874,7 @@ function wireKeys() {
     if (k === 'Escape') {
       if (S.pen) finishPen();
       else if (S.tool === 'node' && S.node.seg >= 0) { S.node.seg = -1; refreshAll(); }
-      else { setSelectionRaw([]); refreshAll(); }
+      else { setSelectionRaw([]); S.guideSel = null; refreshAll(); }
       return;
     }
     if (k === 'Enter') { if (S.pen) { finishPen(); ev.preventDefault(); } return; }
@@ -4594,7 +4978,7 @@ function midOf(a, b) { return P((a.x + b.x) / 2, (a.y + b.y) / 2); }
 function cancelToolGesture() {
   G = null;
   S.marquee = null;
-  S.guide = null;
+  S.gdrag = null;
   if (T.preSnap !== null && snapshot() !== T.preSnap) restore(T.preSnap);
   T.preSnap = null;
   refreshAll();
@@ -4754,6 +5138,7 @@ function wireSheets() {
 var lastLandscape = null;
 function onViewportResize() {
   var landscape = window.innerWidth > window.innerHeight;
+  syncDpr();
   resizeStage();
   // Rotating a phone re-fits the page; a desktop window keeps its view.
   if (isPhone() && lastLandscape !== null && landscape !== lastLandscape) fitPage();
@@ -4784,6 +5169,10 @@ function init() {
   wireScrollbars();
   wireKeys();
   wireTextEdit();
+  wireRulers();
+  wireStagePointer();
+  wireGuideDialog();
+  watchDpr();
   window.addEventListener('resize', onViewportResize);
   window.addEventListener('orientationchange', function () { setTimeout(onViewportResize, 300); });
   wireTouch();
@@ -4793,7 +5182,12 @@ function init() {
   window.evoDraw = {
     S: S, snapshot: snapshot, restore: restore, setTool: setTool,
     select: function (items) { setSelection(items); },
-    sel: function () { return S.selection; }
+    sel: function () { return S.selection; },
+    // Read-only views of the ruler maths, for the tests.
+    rulerInfo: function () { return rulerStep(S.units, zoom() * UNIT[S.units]); },
+    unitPx: function () { return UNIT[S.units]; },
+    refresh: function () { refreshAll(); },
+    rulerLabel: function (v) { return rulerLabel(v, S.units, rulerStep(S.units, zoom() * UNIT[S.units]).L); }
   };
 }
 

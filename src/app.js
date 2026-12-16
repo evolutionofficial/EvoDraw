@@ -56,12 +56,49 @@ var S = {
   pen: null,
   textEdit: null,
   marquee: null,
-  guide: null
+  // Guides (not objects): positions in project px. o = ruler origin, page top-left by default.
+  guides: { h: [], v: [] },
+  origin: { x: 0, y: 0 },
+  showGuides: true, snapGuides: true, lockGuides: false,
+  guideSel: null,        // {dir, idx} of the selected guide, shown red
+  gdrag: null,           // guide being dragged or created: {dir, idx, pos, over, isNew}
+  gdEdit: null,          // guide open in the exact-position dialog
+  pointerVP: null        // pointer in stage coordinates, for the ruler cursor marks
 };
 var G = null;          // active pointer gesture {drag(e), up(e)}
 var touchInput = false; // true once a touch has been seen: hit areas grow for fingers
-var dpr = window.devicePixelRatio || 1;
+var dpr = window.devicePixelRatio || 1;   // device pixels per CSS pixel; kept in step with the screen
+var RUL = 22;          // ruler thickness, CSS px (same as --rul in app.css)
 var ov, ovCtx, ovPending = false, saveTimer = null;
+
+// Canvas backing-store size for a CSS size. Paper.js truncates the same way, so the layers line up.
+function devPx(css) { return Math.floor(css * dpr); }
+// Centre of a 1-device-pixel line on the device pixel that covers CSS position v (crisp, half-pixel offset).
+function pixelLine(v) { return (Math.floor(v * dpr) + 0.5) / dpr; }
+// Centre of a wd-device-pixel line: odd widths are centred on a pixel, even ones on a pixel edge.
+function wideLine(v, wd) { return wd % 2 ? pixelLine(v) : Math.round(v * dpr) / dpr; }
+
+// Paper.js reads devicePixelRatio once, at setup. When the window moves to another screen or the
+// browser zoom changes, the main canvas, the overlay and both rulers are re-sized to the new ratio.
+function syncDpr() {
+  var d = window.devicePixelRatio || 1;
+  if (d === dpr) return;
+  dpr = d;
+  paper.view._pixelRatio = d;
+  var vs = paper.view.viewSize;
+  paper.view._setElementSize(vs.width, vs.height);
+  paper.view._needsUpdate = true;
+  resizeStage();
+  paper.view.update();
+}
+var dprMedia = null;
+function watchDpr() {
+  if (!window.matchMedia) return;
+  dprMedia = window.matchMedia('(resolution: ' + (window.devicePixelRatio || 1) + 'dppx)');
+  var again = function () { syncDpr(); watchDpr(); };
+  if (dprMedia.addEventListener) dprMedia.addEventListener('change', again, { once: true });
+  else dprMedia.addListener(again);
+}
 
 function $(s) { return document.querySelector(s); }
 function $$(s) { return Array.prototype.slice.call(document.querySelectorAll(s)); }
@@ -137,13 +174,26 @@ function snapshot() {
   return JSON.stringify({
     w: S.pageW, h: S.pageH,
     a: layers().indexOf(activeLayer()),
-    j: paper.project.exportJSON({ asString: true })
+    j: paper.project.exportJSON({ asString: true }),
+    g: guideState()
   });
+}
+// Guides and the ruler origin, as stored in snapshots and .evodraw files.
+function guideState() {
+  return { h: S.guides.h.slice(), v: S.guides.v.slice(), o: [S.origin.x, S.origin.y] };
+}
+function setGuideState(g) {
+  g = g || {};   // files saved before guides existed have none
+  S.guides = { h: (g.h || []).slice(), v: (g.v || []).slice() };
+  S.origin = g.o ? { x: Number(g.o[0]) || 0, y: Number(g.o[1]) || 0 } : { x: 0, y: 0 };
+  S.guideSel = null;
+  S.gdrag = null;
 }
 function restore(str) {
   var s = JSON.parse(str);
   S.pen = null; S.textEdit && cancelText(); S.node = { path: null, seg: -1 };
   setSelectionRaw([]);
+  setGuideState(s.g);
   var keep = new paper.Layer();
   layers().forEach(function (l) { if (l !== keep) l.remove(); });
   paper.project.importJSON(s.j);
@@ -241,6 +291,7 @@ function setTool(t) {
   if (S.textEdit) commitText();
   G = null;
   S.tool = t;
+  S.guideSel = null;
   if (t !== 'node') S.node = { path: null, seg: -1 };
   else {
     var one = S.selection.length === 1 && isPath(S.selection[0]) ? S.selection[0] : null;
@@ -324,12 +375,12 @@ function resizeStage() {
   var st = $('#stage');
   var w = Math.max(10, st.clientWidth), h = Math.max(10, st.clientHeight);
   paper.view.viewSize = new paper.Size(w, h);
-  ov.width = Math.round(w * dpr);
-  ov.height = Math.round(h * dpr);
+  ov.width = devPx(w);
+  ov.height = devPx(h);
   ov.style.width = w + 'px';
   ov.style.height = h + 'px';
-  sizeRuler($('#rulH'), w, 18);
-  sizeRuler($('#rulV'), 18, h);
+  sizeRuler($('#rulH'), w, RUL);
+  sizeRuler($('#rulV'), RUL, h);
   updatePage();
   requestOverlay();
 }
@@ -458,50 +509,138 @@ function wireScrollbars() {
 
 /* ---------- overlay (selection, handles, grid; never exported) ---------- */
 function sizeRuler(cv, w, h) {
-  cv.width = Math.round(w * dpr);
-  cv.height = Math.round(h * dpr);
+  cv.width = devPx(w);
+  cv.height = devPx(h);
   cv.style.width = w + 'px';
   cv.style.height = h + 'px';
 }
-// Rulers run in the current unit, origin at the page's top-left corner, and follow pan and zoom.
-var RULER_STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+/* ---------- rulers ----------
+ * Values are measured from the ruler origin (S.origin, the page's top-left corner by default).
+ * The label step and the graduation step are both "nice" numbers of the current unit: the label step is the
+ * first one that leaves LABEL_PX between labels, the graduation is the finest divisor of it that is still
+ * at least GRAD_PX apart on screen. Ticks are at toView(origin + value), so they sit exactly on their value.
+ * The canvas holds only ticks and labels (transparent elsewhere); the light background is CSS on the element.
+ */
+var RULER_NICE = {
+  mm: [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000],
+  cm: [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000],
+  in: [1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 5, 10, 20, 50, 100, 200, 500],
+  px: [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]
+};
+var LABEL_PX = 56, GRAD_PX = 3;
+var TICK_LEN = { major: 12, medium: 8, minor: 4 };   // from the ruler's inner edge, CSS px
+var RULER_FONT = '11px ui-monospace,Menlo,Consolas,monospace';   // monospace: digits line up
+
+function rulerStep(unit, perUnit) {
+  var list = RULER_NICE[unit], L = list[list.length - 1], i, m = null;
+  for (i = 0; i < list.length; i++) { if (list[i] * perUnit >= LABEL_PX) { L = list[i]; break; } }
+  for (i = 0; i < list.length; i++) {
+    var v = list[i];
+    if (v >= L) break;
+    var q = L / v;
+    if (Math.abs(q - Math.round(q)) > 1e-9) continue;   // graduations must divide the label step exactly
+    if (v * perUnit >= GRAD_PX) { m = v; break; }
+  }
+  if (m === null) m = L;
+  return { L: L, m: m, r: Math.round(L / m) };
+}
+// Tick class of graduation index idx: 0 major (labelled), 1 medium, 2 minor.
+function tickClass(idx, r) {
+  var q = ((idx % r) + r) % r;
+  if (q === 0) return 0;
+  if (r % 2 === 0 && r >= 4 && q % (r / 2) === 0) return 1;
+  return 2;
+}
+function vround(x) { var y = Math.round(x * 1e6) / 1e6; return Math.abs(y) < 1e-9 ? 0 : y; }
+function fmtInch(v) {
+  var a = Math.abs(v), whole = Math.floor(a + 1e-9), eighths = Math.round((a - whole) * 16);
+  var num = eighths, den = 16;
+  while (num && num % 2 === 0 && den > 1) { num /= 2; den /= 2; }
+  var sign = v < 0 ? '-' : '';
+  if (!num) return sign + whole;
+  return sign + (whole ? whole + ' ' : '') + num + '/' + den;
+}
+function rulerLabel(v, unit, L) {
+  if (unit === 'in') return fmtInch(v);
+  if (L >= 1) return String(Math.round(v));
+  return v.toFixed(Math.min(4, Math.ceil(-Math.log10(L) - 1e-9)));
+}
+// Text for a guide value in the current unit, as the rulers show it.
+function unitText(v) {
+  return S.units === 'in' ? fmtInch(v) : String(round(v));
+}
+
 function drawRulers() {
   var rh = $('#rulH'), rv = $('#rulV');
   if (isPhone() || !rh.width) return;
-  var u = UNIT[S.units], perUnit = zoom() * u;       // screen px per ruler unit
-  var step = RULER_STEPS[RULER_STEPS.length - 1];
-  for (var i = 0; i < RULER_STEPS.length; i++) { if (RULER_STEPS[i] * perUnit >= 44) { step = RULER_STEPS[i]; break; } }
-  // Rulers sit at the stage's own top-left, so stage and ruler coordinates match.
-  var vb = paper.view.bounds;
-  var ctxH = rh.getContext('2d'), ctxV = rv.getContext('2d');
-  [[ctxH, rh], [ctxV, rv]].forEach(function (pair) {
-    pair[0].setTransform(dpr, 0, 0, dpr, 0, 0);
-    pair[0].clearRect(0, 0, pair[1].width / dpr, pair[1].height / dpr);
-    pair[0].fillStyle = '#c9ced8';
-    pair[0].font = '9px ui-monospace,Menlo,monospace';
-    pair[0].strokeStyle = '#8a93a3';
-    pair[0].lineWidth = 1;
+  var unit = S.units, perUnit = zoom() * UNIT[unit];
+  var st = rulerStep(unit, perUnit);
+  var o = S.origin, vb = paper.view.bounds;
+  var cH = rh.getContext('2d'), cV = rv.getContext('2d');
+  [cH, cV].forEach(function (c, i) {
+    var cv = i ? rv : rh;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, cv.clientWidth, cv.clientHeight);
+    c.font = RULER_FONT;
+    c.fillStyle = '#1d2129';
+    c.strokeStyle = '#4b5264';
+    c.lineWidth = 1 / dpr;            // one device pixel
+    c.textBaseline = 'alphabetic';
   });
-  var first = Math.floor(toU(vb.left) / step) * step, last = toU(vb.right);
-  var lastV = toU(vb.bottom);
-  ctxH.beginPath();
-  for (var v = first; v <= last + step; v += step) {
-    var sx = Math.round(toView(P(fromU(v), 0)).x) + .5;
-    if (sx < 0 || sx > rh.width / dpr) continue;
-    ctxH.moveTo(sx, 18); ctxH.lineTo(sx, 12);
-    ctxH.fillText(fmt(round(v)), sx + 2, 9);
+  var m = st.m, r = st.r;
+  var endL = rh.clientWidth, endV = rv.clientHeight;
+  var v0 = toU(vb.left - o.x) - m, v1 = toU(vb.right - o.x) + m;
+  var w0 = toU(vb.top - o.y) - m, w1 = toU(vb.bottom - o.y) + m;   // the vertical ruler covers the view's height
+  var last, idx, val, cls, x, y, lbl;
+  // Horizontal ruler: ticks rise from the bottom edge, labels sit to the right of major ticks.
+  cH.beginPath();
+  last = -1e9;
+  for (idx = Math.floor(v0 / m); idx * m <= v1; idx++) {
+    val = vround(idx * m);
+    x = pixelLine(toView(P(o.x + fromU(val), 0)).x);
+    if (x < 0 || x > endL) continue;
+    cls = tickClass(idx, r);
+    cH.moveTo(x, RUL); cH.lineTo(x, RUL - TICK_LEN[['major', 'medium', 'minor'][cls]]);
+    if (cls === 0) {
+      lbl = rulerLabel(val, unit, st.L);
+      var tw = cH.measureText(lbl).width;
+      if (x + 3 >= last + 4) { cH.fillText(lbl, x + 3, 9); last = x + 3 + tw; }
+    }
   }
-  ctxH.stroke();
-  ctxV.beginPath();
-  for (var w = Math.floor(toU(vb.top) / step) * step; w <= lastV + step; w += step) {
-    var sy = Math.round(toView(P(0, fromU(w))).y) + .5;
-    if (sy < 0 || sy > rv.height / dpr) continue;
-    ctxV.moveTo(18, sy); ctxV.lineTo(12, sy);
-    ctxV.save(); ctxV.translate(9, sy + 2); ctxV.rotate(-Math.PI / 2); ctxV.fillText(fmt(round(w)), 0, 0); ctxV.restore();
+  cH.stroke();
+  // Vertical ruler: ticks reach in from the right edge, labels are rotated and read upwards.
+  cV.beginPath();
+  last = -1e9;   // bottom edge of the previous label; labels are drawn downwards
+  for (idx = Math.floor(w0 / m); idx * m <= w1; idx++) {
+    val = vround(idx * m);
+    y = pixelLine(toView(P(0, o.y + fromU(val))).y);
+    if (y < 0 || y > endV) continue;
+    cls = tickClass(idx, r);
+    cV.moveTo(RUL, y); cV.lineTo(RUL - TICK_LEN[['major', 'medium', 'minor'][cls]], y);
+    if (cls === 0) {
+      lbl = rulerLabel(val, unit, st.L);
+      var lw = cV.measureText(lbl).width;
+      if (y - 3 - lw >= last + 2) {
+        cV.save(); cV.translate(9, y - 3); cV.rotate(-Math.PI / 2); cV.fillText(lbl, 0, 0); cV.restore();
+        last = y - 3;
+      }
+    }
   }
-  ctxV.stroke();
+  cV.stroke();
+}
+// Live cursor position on both rulers: a thin red mark, shown while the pointer is over the stage.
+function placeRulerMarks() {
+  var mh = $('#rulMarkH'), mv = $('#rulMarkV'), p = S.pointerVP;
+  var on = !!p && !isPhone() && S.showRulers;
+  mh.hidden = mv.hidden = !on;
+  if (!on) return;
+  // The marks are positioned in the same box as the rulers (#body), so their offset is taken from it.
+  var rc = $('#stage').getBoundingClientRect(), bx = $('#body').getBoundingClientRect();
+  mh.style.left = (rc.left + p.x - bx.left) + 'px';
+  mv.style.top = (rc.top + p.y - bx.top) + 'px';
 }
 function requestOverlay() {
+  if (window.devicePixelRatio !== dpr) syncDpr();   // any redraw also catches a ratio change
   if (ovPending) return;
   ovPending = true;
   requestAnimationFrame(function () { ovPending = false; drawOverlay(); });
@@ -541,18 +680,48 @@ function drawOverlay() {
     ctx.setLineDash([]);
   }
   drawRulers();
+  placeRulerMarks();
   updateScrollbars();
-  if (S.guide) {
-    ctx.strokeStyle = '#ff4fa3';
-    ctx.lineWidth = 1;
-    S.guide.forEach(function (g) {
-      ctx.beginPath();
-      var p1 = toView(g[0]), p2 = toView(g[1]);
-      ctx.moveTo(Math.round(p1.x) + .5, Math.round(p1.y) + .5);
-      ctx.lineTo(Math.round(p2.x) + .5, Math.round(p2.y) + .5);
-      ctx.stroke();
+  drawGuides(ctx);
+}
+/* ---------- guides ----------
+ * Guides are not objects: they live in S.guides, never in the Paper project, so export, selection, bounds
+ * and the layers list cannot see them. Drawn on the overlay as 1 CSS px dashed lines that span the stage.
+ */
+var GUIDE_BLUE = '#2f80ff', GUIDE_RED = '#ff2d2d';
+// Every guide to draw, including the one being dragged (at its live position) or created.
+function guideItems() {
+  var out = [], d = S.gdrag;
+  ['h', 'v'].forEach(function (dir) {
+    S.guides[dir].forEach(function (pos, idx) {
+      if (d && !d.isNew && d.dir === dir && d.idx === idx) pos = d.pos;
+      out.push({ dir: dir, idx: idx, pos: pos });
     });
-  }
+  });
+  if (d && d.isNew) out.push({ dir: d.dir, idx: -1, pos: d.pos });
+  return out;
+}
+function drawGuides(ctx) {
+  if (!S.showGuides) return;
+  var items = guideItems();
+  if (!items.length) return;
+  var wd = Math.max(1, Math.round(dpr)), w = ov.width / dpr, h = ov.height / dpr;
+  ctx.lineWidth = wd / dpr;
+  ctx.setLineDash([6, 4]);
+  items.forEach(function (g) {
+    var sel = (S.guideSel && S.guideSel.dir === g.dir && S.guideSel.idx === g.idx) || (S.gdrag && S.gdrag.isNew && g.idx < 0);
+    ctx.strokeStyle = sel ? GUIDE_RED : GUIDE_BLUE;
+    ctx.beginPath();
+    if (g.dir === 'h') {
+      var y = wideLine(toView(P(0, g.pos)).y, wd);
+      ctx.moveTo(0, y); ctx.lineTo(w, y);
+    } else {
+      var x = wideLine(toView(P(g.pos, 0)).x, wd);
+      ctx.moveTo(x, 0); ctx.lineTo(x, h);
+    }
+    ctx.stroke();
+  });
+  ctx.setLineDash([]);
 }
 function drawGrid(ctx) {
   var g = S.gridSize, z = zoom();
@@ -644,14 +813,6 @@ function nodeHit(path, vp) {
 }
 
 /* ---------- snapping ---------- */
-function snapAxis(v, targets) {
-  var best = null, bd = 6 / zoom();
-  targets.forEach(function (t) {
-    var d = Math.abs(t - v);
-    if (d < bd) { bd = d; best = t; }
-  });
-  return best;
-}
 function gridTargets(v) {
   var g = S.gridSize, r = Math.round(v / g) * g;
   return [r];
@@ -662,36 +823,47 @@ function pageTargets() {
 function pageYTargets() {
   return [0, S.pageH / 2, S.pageH];
 }
+// Guides snap only while they are shown, so nothing snaps to a line the user cannot see.
+function guidesSnap() { return S.snapGuides && S.showGuides; }
+function snapOn() { return S.snapGrid || S.snapPage || guidesSnap(); }
+// Nearest value among the candidates for one coordinate (within 6 screen px), as the delta to add.
+function nearestDelta(vals, axis) {
+  var best = null, bd = 6 / zoom();
+  vals.forEach(function (v) {
+    var cands = [];
+    if (S.snapGrid) cands = cands.concat(gridTargets(v));
+    if (S.snapPage) cands = cands.concat(axis === 'x' ? pageTargets() : pageYTargets());
+    if (guidesSnap()) cands = cands.concat(S.guides[axis === 'x' ? 'v' : 'h']);
+    cands.forEach(function (c) {
+      var d = Math.abs(c - v);
+      if (d < bd) { bd = d; best = c - v; }
+    });
+  });
+  return best;
+}
+// One coordinate pulled onto the nearest guide within 6 screen px (resize: the edge being moved).
+function guideSnap(v, dir) {
+  if (!guidesSnap()) return v;
+  var best = v, bd = 6 / zoom();
+  S.guides[dir].forEach(function (g) {
+    var d = Math.abs(g - v);
+    if (d < bd) { bd = d; best = g; }
+  });
+  return best;
+}
 function snapPoint(p) {
-  if (!S.snapGrid && !S.snapPage) return p;
+  if (!snapOn()) return p;
   var x = p.x, y = p.y, t;
-  var tx = [], ty = [];
-  if (S.snapGrid) { tx = tx.concat(gridTargets(x)); ty = ty.concat(gridTargets(y)); }
-  if (S.snapPage) { tx = tx.concat(pageTargets()); ty = ty.concat(pageYTargets()); }
-  if ((t = snapAxis(x, tx)) !== null) x = t;
-  if ((t = snapAxis(y, ty)) !== null) y = t;
+  if ((t = nearestDelta([x], 'x')) !== null) x += t;
+  if ((t = nearestDelta([y], 'y')) !== null) y += t;
   return P(x, y);
 }
 function snapDelta(b, d) {
-  if (!S.snapGrid && !S.snapPage) return d;
+  if (!snapOn()) return d;
   var nb = R(b.x + d.x, b.y + d.y, b.width, b.height);
-  var dx = 0, dy = 0, t, xs = [nb.left, nb.center.x, nb.right], ys = [nb.top, nb.center.y, nb.bottom];
-  var bestX = null, bestY = null, bdX = 6 / zoom(), bdY = 6 / zoom();
-  xs.forEach(function (x) {
-    var cands = [];
-    if (S.snapGrid) cands = cands.concat(gridTargets(x));
-    if (S.snapPage) cands = cands.concat(pageTargets());
-    cands.forEach(function (c) { if (Math.abs(c - x) < bdX) { bdX = Math.abs(c - x); bestX = c - x; } });
-  });
-  ys.forEach(function (y) {
-    var cands = [];
-    if (S.snapGrid) cands = cands.concat(gridTargets(y));
-    if (S.snapPage) cands = cands.concat(pageYTargets());
-    cands.forEach(function (c) { if (Math.abs(c - y) < bdY) { bdY = Math.abs(c - y); bestY = c - y; } });
-  });
-  if (bestX !== null) dx = bestX;
-  if (bestY !== null) dy = bestY;
-  return P(d.x + dx, d.y + dy);
+  var dx = nearestDelta([nb.left, nb.center.x, nb.right], 'x');
+  var dy = nearestDelta([nb.top, nb.center.y, nb.bottom], 'y');
+  return P(d.x + (dx || 0), d.y + (dy || 0));
 }
 
 /* ---------- styles ---------- */
@@ -802,6 +974,13 @@ function onUp(e) {
 function onMove(e) {
   $('#cursor').textContent = 'X: ' + round(e.point.x) + '  Y: ' + round(e.point.y) + ' px';
   if (S.pen && S.pen.path) requestOverlay();
+  hoverGuide(e);
+}
+function hoverGuide(e) {
+  var st = $('#stage'), vp = toView(e.point), hit = null;
+  if (S.tool === 'select' && !S.gdrag && handleAt(vp) < 0 && !pick(e)) hit = guideAt(vp);
+  if (hit) st.setAttribute('data-guide', hit.dir);
+  else st.removeAttribute('data-guide');
 }
 
 function panGesture() {
@@ -824,6 +1003,7 @@ TOOLS.select = function (e) {
   }
   var item = pick(e);
   if (item) {
+    S.guideSel = null;
     if (isDouble(item)) {
       if (item._class === 'PointText') { beginTextEdit(item, null); return null; }
       if (isPath(item)) { setTool('node'); setSelection([item]); return null; }
@@ -838,10 +1018,187 @@ TOOLS.select = function (e) {
     refreshAll();
     return moveGesture(e.point, before);
   }
+  var g = guideAt(vp);
+  if (g) return guideGesture(g, e);
   if (!e.modifiers.shift) setSelectionRaw([]);
+  S.guideSel = null;
   refreshAll();
   return marqueeGesture(e.point);
 };
+
+/* ---------- guide interaction ---------- */
+// The guide under a stage point (within 4 px of its line), or null. Locked guides cannot be picked.
+function guideAt(vp) {
+  if (!S.showGuides || S.lockGuides) return null;
+  var best = null, bd = hitPad(4);
+  ['h', 'v'].forEach(function (dir) {
+    S.guides[dir].forEach(function (pos, idx) {
+      var d = dir === 'h' ? Math.abs(toView(P(0, pos)).y - vp.y) : Math.abs(toView(P(pos, 0)).x - vp.x);
+      if (d <= bd) { bd = d; best = { dir: dir, idx: idx }; }
+    });
+  });
+  return best;
+}
+// The position of a guide along its axis for a project point.
+function guidePosAt(dir, pt) { return dir === 'h' ? pt.y : pt.x; }
+// Dropping a guide back on its ruler (the strip outside the stage) deletes it.
+function overRuler(dir, vp) { return dir === 'h' ? vp.y < 0 : vp.x < 0; }
+
+// A press on an existing guide: a click selects it, a drag moves it, a double click opens the position dialog.
+function guideGesture(hit, e) {
+  var dbl = isDouble('guide:' + hit.dir + ':' + hit.idx);
+  S.guideSel = { dir: hit.dir, idx: hit.idx };
+  if (dbl) { openGuideDialog(hit.dir, hit.idx); return null; }
+  var before = snapshot();
+  var dir = hit.dir, idx = hit.idx;
+  var grab = S.guides[dir][idx] - guidePosAt(dir, e.point);   // keep the grab point, so the guide does not jump
+  S.gdrag = { dir: dir, idx: idx, pos: S.guides[dir][idx], over: false, isNew: false };
+  refreshAll();
+  return {
+    drag: function (ev) {
+      var vp = toView(ev.point);
+      S.gdrag.pos = guidePosAt(dir, ev.point) + grab;
+      S.gdrag.over = overRuler(dir, vp);
+      showGuideTip(dir, S.gdrag.pos, vp, S.gdrag.over);
+      requestOverlay();
+    },
+    up: function () { guideCommit(dir, idx, S.gdrag ? S.gdrag.pos : null, S.gdrag ? S.gdrag.over : false, before); }
+  };
+}
+// Ends a guide gesture. idx -1 creates a guide, anything else moves or deletes that guide.
+function guideCommit(dir, idx, pos, over, before) {
+  var list = S.guides[dir];
+  if (idx < 0) { if (!over && pos !== null) list.push(pos); }
+  else if (over) { list.splice(idx, 1); S.guideSel = null; }
+  else if (pos !== null) list[idx] = pos;
+  S.gdrag = null;
+  hideGuideTip();
+  commitGesture(before);
+  refreshAll();
+}
+function guideTipValue(dir, pos) {
+  var o = S.origin[dir === 'h' ? 'y' : 'x'];
+  return (dir === 'h' ? 'Y ' : 'X ') + unitText(toU(pos - o)) + ' ' + S.units;
+}
+function showGuideTip(dir, pos, vp, over) {
+  var tip = $('#guideTip'), rc = $('#stage').getBoundingClientRect();
+  tip.textContent = guideTipValue(dir, pos) + (over ? '  (release on ruler to delete)' : '');
+  tip.style.left = (rc.left + vp.x + 16) + 'px';
+  tip.style.top = (rc.top + vp.y + 16) + 'px';
+  tip.hidden = false;
+}
+function hideGuideTip() { $('#guideTip').hidden = true; }
+
+function deleteGuideSel() {
+  var g = S.guideSel, list = g ? S.guides[g.dir] : null;
+  S.guideSel = null;
+  if (!list || S.lockGuides || g.idx >= list.length) { refreshAll(); return; }
+  mutate(function () { list.splice(g.idx, 1); });
+}
+function clearGuides() {
+  mutate(function () { S.guides = { h: [], v: [] }; S.guideSel = null; });
+}
+
+// Exact position: the value is taken from the ruler origin, in the current unit, as the rulers show it.
+function openGuideDialog(dir, idx) {
+  if (S.lockGuides) return;
+  S.gdEdit = { dir: dir, idx: idx };
+  var o = S.origin[dir === 'h' ? 'y' : 'x'];
+  $('#gdTitle').textContent = dir === 'h' ? 'Horizontal guide' : 'Vertical guide';
+  $('#gdLabel').textContent = (dir === 'h' ? 'Y' : 'X') + ' position (' + S.units + ', from ruler origin)';
+  $('#gdPos').value = String(round(toU(S.guides[dir][idx] - o)));
+  $('#gdDlg').hidden = false;
+  $('#gdPos').focus();
+  $('#gdPos').select();
+}
+function closeGuideDialog() {
+  $('#gdDlg').hidden = true;
+  S.gdEdit = null;
+  // Leave no focus in the hidden field, or it would swallow Ctrl+Z and the other shortcuts.
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+}
+function applyGuideDialog() {
+  var e = S.gdEdit, v = parseNum($('#gdPos').value);
+  closeGuideDialog();
+  if (!e || v === null) return;
+  var o = S.origin[e.dir === 'h' ? 'y' : 'x'];
+  mutate(function () { S.guides[e.dir][e.idx] = fromU(v) + o; });
+}
+function wireGuideDialog() {
+  $('#gdOk').addEventListener('click', applyGuideDialog);
+  $('#gdCancel').addEventListener('click', closeGuideDialog);
+  $('#gdDlg').addEventListener('click', function (ev) { if (ev.target === this) closeGuideDialog(); });
+  $('#gdPos').addEventListener('keydown', function (ev) {
+    ev.stopPropagation();
+    if (ev.key === 'Enter') { ev.preventDefault(); applyGuideDialog(); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); closeGuideDialog(); }
+  });
+}
+
+// Rulers: drag from the top ruler for a horizontal guide, from the left ruler for a vertical one,
+// and drag the corner box to move the origin (double click resets it).
+function wireRulers() {
+  $('#rulH').addEventListener('pointerdown', function (ev) { rulerGuideDrag('h', ev); });
+  $('#rulV').addEventListener('pointerdown', function (ev) { rulerGuideDrag('v', ev); });
+  $('#rulCorner').addEventListener('pointerdown', cornerOriginDrag);
+  $('#rulCorner').addEventListener('dblclick', function () {
+    mutate(function () { S.origin = { x: 0, y: 0 }; });
+  });
+}
+// Stage pointer position feeds the live cursor marks on both rulers.
+function wireStagePointer() {
+  var st = $('#stage');
+  st.addEventListener('pointermove', function (ev) { S.pointerVP = stageVP(ev.clientX, ev.clientY); requestOverlay(); });
+  st.addEventListener('pointerleave', function () { S.pointerVP = null; requestOverlay(); });
+}
+
+// A press on a ruler starts a new guide that follows the pointer until release.
+function rulerGuideDrag(dir, ev) {
+  if (ev.button || isPhone()) return;
+  ev.preventDefault();
+  var before = snapshot();
+  var g = { dir: dir, idx: -1, pos: 0, over: true, isNew: true };
+  function track(e) {
+    var vp = stageVP(e.clientX, e.clientY);
+    g.over = overRuler(dir, vp);
+    g.pos = guidePosAt(dir, paper.view.viewToProject(vp));
+    S.gdrag = g;
+    showGuideTip(dir, g.pos, vp, g.over);
+    requestOverlay();
+  }
+  function stop(e, cancelled) {
+    window.removeEventListener('pointermove', track);
+    window.removeEventListener('pointerup', stop);
+    window.removeEventListener('pointercancel', stop);
+    if (cancelled) g.over = true;
+    guideCommit(dir, -1, g.pos, g.over, before);
+  }
+  track(ev);
+  window.addEventListener('pointermove', track);
+  window.addEventListener('pointerup', stop);
+  window.addEventListener('pointercancel', function (e) { stop(e, true); });
+}
+// The corner box moves the ruler origin; a double click puts it back on the page's top-left corner.
+function cornerOriginDrag(ev) {
+  if (ev.button || isPhone()) return;
+  ev.preventDefault();
+  var before = snapshot();
+  function track(e) {
+    var pt = paper.view.viewToProject(stageVP(e.clientX, e.clientY));
+    S.origin = { x: pt.x, y: pt.y };
+    requestOverlay();
+  }
+  function stop() {
+    window.removeEventListener('pointermove', track);
+    window.removeEventListener('pointerup', stop);
+    window.removeEventListener('pointercancel', stop);
+    commitGesture(before);
+    refreshAll();
+  }
+  window.addEventListener('pointermove', track);
+  window.addEventListener('pointerup', stop);
+  window.addEventListener('pointercancel', stop);
+}
 
 function moveGesture(origin, before) {
   var sel = S.selection.slice();
@@ -899,7 +1256,7 @@ function resizeGesture(h, before) {
   var ratio = B0.height > 0 ? B0.width / B0.height : 1;
   return {
     drag: function (e) {
-      var p = e.point;
+      var p = P(hl || hr ? guideSnap(e.point.x, 'v') : e.point.x, ht || hb ? guideSnap(e.point.y, 'h') : e.point.y);
       var l = B0.left, r = B0.right, t = B0.top, b = B0.bottom;
       if (e.modifiers.alt) {
         if (hl || hr) { var hw = Math.max(0.5, Math.abs(p.x - cen.x)); l = cen.x - hw; r = cen.x + hw; }
@@ -2070,7 +2427,7 @@ function stamp() {
 }
 function saveFile() {
   var s = JSON.parse(snapshot());
-  var doc = { format: 'evodraw', version: 1, page: { width: s.w, height: s.h }, activeLayer: s.a, project: s.j };
+  var doc = { format: 'evodraw', version: 1, page: { width: s.w, height: s.h }, activeLayer: s.a, project: s.j, guides: s.g };
   download('evodraw-' + stamp() + '.evodraw', new Blob([JSON.stringify(doc)], { type: 'application/json' }));
   setHint('Disimpan sebagai .evodraw');
 }
@@ -2081,7 +2438,7 @@ function openFile(file) {
       var doc = JSON.parse(rd.result);
       if (doc.format !== 'evodraw' || typeof doc.project !== 'string') throw new Error('format');
       mutate(function () {
-        restore(JSON.stringify({ w: doc.page.width, h: doc.page.height, a: doc.activeLayer, j: doc.project }));
+        restore(JSON.stringify({ w: doc.page.width, h: doc.page.height, a: doc.activeLayer, j: doc.project, g: doc.guides }));
       });
       fitPage();
       setHint('Dibuka: ' + file.name);
@@ -2235,6 +2592,7 @@ var ACTIONS = {
   zoomOut: function () { zoomCenter(0.8); },
   fit: fitPage,
   fitAll: fitAll,
+  clearGuides: clearGuides,
   pageSetup: function () { setSelectionRaw([]); refreshAll(); revealPanel('secPage', 'pgPreset'); },
   addLayer: addLayer,
   textTool: function () { setTool('text'); },
@@ -2723,7 +3081,8 @@ function wireKeys() {
     }
     if (k === 'Delete' || k === 'Backspace') {
       ev.preventDefault();
-      if (S.tool === 'node' && S.node.seg >= 0) nodeAction('del');
+      if (S.guideSel) deleteGuideSel();
+      else if (S.tool === 'node' && S.node.seg >= 0) nodeAction('del');
       else deleteSel();
       return;
     }
@@ -2736,7 +3095,7 @@ function wireKeys() {
     if (k === 'Escape') {
       if (S.pen) finishPen();
       else if (S.tool === 'node' && S.node.seg >= 0) { S.node.seg = -1; refreshAll(); }
-      else { setSelectionRaw([]); refreshAll(); }
+      else { setSelectionRaw([]); S.guideSel = null; refreshAll(); }
       return;
     }
     if (k === 'Enter') { if (S.pen) { finishPen(); ev.preventDefault(); } return; }
@@ -2840,7 +3199,7 @@ function midOf(a, b) { return P((a.x + b.x) / 2, (a.y + b.y) / 2); }
 function cancelToolGesture() {
   G = null;
   S.marquee = null;
-  S.guide = null;
+  S.gdrag = null;
   if (T.preSnap !== null && snapshot() !== T.preSnap) restore(T.preSnap);
   T.preSnap = null;
   refreshAll();
@@ -3000,6 +3359,7 @@ function wireSheets() {
 var lastLandscape = null;
 function onViewportResize() {
   var landscape = window.innerWidth > window.innerHeight;
+  syncDpr();
   resizeStage();
   // Rotating a phone re-fits the page; a desktop window keeps its view.
   if (isPhone() && lastLandscape !== null && landscape !== lastLandscape) fitPage();
@@ -3030,6 +3390,10 @@ function init() {
   wireScrollbars();
   wireKeys();
   wireTextEdit();
+  wireRulers();
+  wireStagePointer();
+  wireGuideDialog();
+  watchDpr();
   window.addEventListener('resize', onViewportResize);
   window.addEventListener('orientationchange', function () { setTimeout(onViewportResize, 300); });
   wireTouch();
@@ -3039,7 +3403,12 @@ function init() {
   window.evoDraw = {
     S: S, snapshot: snapshot, restore: restore, setTool: setTool,
     select: function (items) { setSelection(items); },
-    sel: function () { return S.selection; }
+    sel: function () { return S.selection; },
+    // Read-only views of the ruler maths, for the tests.
+    rulerInfo: function () { return rulerStep(S.units, zoom() * UNIT[S.units]); },
+    unitPx: function () { return UNIT[S.units]; },
+    refresh: function () { refreshAll(); },
+    rulerLabel: function (v) { return rulerLabel(v, S.units, rulerStep(S.units, zoom() * UNIT[S.units]).L); }
   };
 }
 
