@@ -37,8 +37,8 @@ var HINTS = {
   line: 'Garis: seret. Shift = kelipatan 45°, Alt = dari pusat',
   text: 'Teks: klik untuk menaruh teks. Cmd/Ctrl+Enter selesai, Esc batal',
   pick: 'Pipet: klik objek untuk mengambil warna isi',
-  hand: 'Geser: seret untuk menggeser kanvas (atau tahan Spasi)',
-  zoom: 'Zoom: klik = perbesar, Alt+klik = perkecil, seret = zoom ke area'
+  hand: 'Geser: seret kanvas (atau tahan Spasi). Roda = zoom, Shift+roda = geser vertikal, Alt+roda = geser horizontal',
+  zoom: 'Zoom: klik = perbesar, Alt+klik = perkecil, seret = zoom ke area. Roda = zoom di kursor'
 };
 
 var S = {
@@ -315,6 +315,128 @@ function resizeStage() {
   requestOverlay();
 }
 
+/* ---------- scrollbars ---------- */
+// Scroll range (project units): the page, every visible object and the current view. The objects and
+// the page get a margin of half a screen; the view is added without margin, so the thumb reaches both ends.
+var SB_MIN_THUMB = 24;   // px
+var SB_PAGE = 0.9;       // a track click pages by this share of the view
+var SB_ARROW_PX = 40;    // one arrow click, in screen px
+var sbDrag = null;
+
+function scrollRange() {
+  if (sbDrag) return sbDrag.g.R;   // fixed while a thumb is dragged, so the thumb follows the pointer
+  var v = paper.view, s = v.viewSize;
+  var mx = 0.5 * s.width / v.zoom, my = 0.5 * s.height / v.zoom;
+  var r = new paper.Rectangle(0, 0, S.pageW, S.pageH);
+  var b = allBounds();
+  if (b) r = r.unite(b);
+  r = new paper.Rectangle(r.x - mx, r.y - my, r.width + 2 * mx, r.height + 2 * my);
+  return r.unite(v.bounds);
+}
+// Thumb geometry for one bar, from the range R and the current view.
+function barGeom(horiz, R) {
+  var bar = $(horiz ? '#sbH' : '#sbV');
+  var track = bar.querySelector('.sbtrack');
+  var k = horiz ? 'x' : 'y', sz = horiz ? 'width' : 'height';
+  var vb = paper.view.bounds;
+  var len = horiz ? track.clientWidth : track.clientHeight;
+  var span = R[sz], view = vb[sz];
+  var scrollable = Math.max(0, span - view);
+  var thumbLen = Math.max(Math.min(SB_MIN_THUMB, len), len * Math.min(1, view / span));
+  var travel = Math.max(0, len - thumbLen);
+  var pos = Math.min(scrollable, Math.max(0, vb[k] - R[k]));
+  return {
+    bar: bar, thumb: bar.querySelector('.sbthumb'), track: track, horiz: horiz, k: k, sz: sz, R: R,
+    len: len, thumbLen: thumbLen, travel: travel, scrollable: scrollable,
+    frac: scrollable > 0 ? pos / scrollable : 0
+  };
+}
+function updateScrollbars() {
+  if (isPhone()) return;
+  var R = scrollRange();
+  [true, false].forEach(function (horiz) {
+    var g = barGeom(horiz, R);
+    if (!g.len) return;
+    var t = g.thumb.style;
+    t[horiz ? 'left' : 'top'] = Math.round(g.frac * g.travel) + 'px';
+    t[horiz ? 'width' : 'height'] = Math.round(g.thumbLen) + 'px';
+  });
+}
+// Moves the view by px screen pixels along one axis.
+function scrollBy(horiz, px) {
+  var v = paper.view, d = px / v.zoom;
+  v.center = horiz ? v.center.add(P(d, 0)) : v.center.add(P(0, d));
+  updatePage();
+}
+// Holds an arrow: one step at once, then repeats while the button stays down.
+function holdRepeat(fn) {
+  var t1 = null, t2 = null;
+  function stop() {
+    clearTimeout(t1); clearInterval(t2);
+    window.removeEventListener('pointerup', stop);
+    window.removeEventListener('pointercancel', stop);
+  }
+  fn();
+  t1 = setTimeout(function () { t2 = setInterval(fn, 50); }, 350);
+  window.addEventListener('pointerup', stop);
+  window.addEventListener('pointercancel', stop);
+}
+function wireScrollbars() {
+  [true, false].forEach(function (horiz) {
+    var bar = $(horiz ? '#sbH' : '#sbV');
+    var track = bar.querySelector('.sbtrack'), thumb = bar.querySelector('.sbthumb');
+    bar.querySelectorAll('.sba').forEach(function (b) {
+      b.addEventListener('pointerdown', function (ev) {
+        ev.preventDefault();           // keep focus off the arrow so Space and arrow keys still work
+        if (ev.button) return;
+        var dir = Number(b.getAttribute('data-dir'));
+        holdRepeat(function () { scrollBy(horiz, dir * SB_ARROW_PX); });
+      });
+    });
+    // Click on the track (not the thumb) pages towards the click.
+    track.addEventListener('pointerdown', function (ev) {
+      if (ev.button || ev.target === thumb) return;
+      ev.preventDefault();
+      var rc = track.getBoundingClientRect();
+      var g = barGeom(horiz, scrollRange());
+      var at = horiz ? ev.clientX - rc.left : ev.clientY - rc.top;
+      var tp = g.frac * g.travel;
+      var page = paper.view.viewSize[horiz ? 'width' : 'height'] * SB_PAGE;
+      scrollBy(horiz, at < tp ? -page : page);
+    });
+    // Dragging the thumb pans; the range is fixed for the length of the drag.
+    thumb.addEventListener('pointerdown', function (ev) {
+      if (ev.button) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      thumb.setPointerCapture(ev.pointerId);
+      var g = barGeom(horiz, scrollRange());
+      sbDrag = { g: g, start: horiz ? ev.clientX : ev.clientY, off: g.frac * g.travel };
+      thumb.classList.add('drag');
+    });
+    thumb.addEventListener('pointermove', function (ev) {
+      if (!sbDrag || sbDrag.g.horiz !== horiz) return;
+      var g = sbDrag.g;
+      var d = (horiz ? ev.clientX : ev.clientY) - sbDrag.start;
+      var off = Math.min(g.travel, Math.max(0, sbDrag.off + d));
+      var pos = g.travel > 0 ? off / g.travel * g.scrollable : 0;
+      var vb = paper.view.bounds, c = paper.view.center;
+      if (horiz) c = P(g.R.x + pos + vb.width / 2, c.y);
+      else c = P(c.x, g.R.y + pos + vb.height / 2);
+      paper.view.center = c;
+      updatePage();
+    });
+    var endDrag = function (ev) {
+      if (!sbDrag || sbDrag.g.horiz !== horiz) return;
+      sbDrag = null;
+      thumb.classList.remove('drag');
+      if (thumb.hasPointerCapture && thumb.hasPointerCapture(ev.pointerId)) thumb.releasePointerCapture(ev.pointerId);
+    };
+    thumb.addEventListener('pointerup', endDrag);
+    thumb.addEventListener('pointercancel', endDrag);
+  });
+}
+
 /* ---------- overlay (selection, handles, grid; never exported) ---------- */
 function sizeRuler(cv, w, h) {
   cv.width = Math.round(w * dpr);
@@ -400,6 +522,7 @@ function drawOverlay() {
     ctx.setLineDash([]);
   }
   drawRulers();
+  updateScrollbars();
   if (S.guide) {
     ctx.strokeStyle = '#ff4fa3';
     ctx.lineWidth = 1;
@@ -2191,19 +2314,28 @@ function refreshIndicators() {
   $('#indStroke span').textContent = 'Garis: ' + (sh ? sh.toUpperCase() : 'tanpa');
 }
 
+// Wheel over the canvas: a notch (100 px) zooms about 15%; the step is clamped so fast gestures stay smooth.
+var WHEEL_NOTCH_PX = 100, WHEEL_ZOOM_K = 0.0014;
+// Wheel deltas as pixels, whatever the browser's deltaMode says (lines are ~33 px, pages a view height).
+function wheelPx(ev) {
+  var m = ev.deltaMode === 1 ? 100 / 3 : ev.deltaMode === 2 ? paper.view.viewSize.height : 1;
+  return [ev.deltaX * m, ev.deltaY * m];
+}
+function wheelZoom(ev, dyPx) {
+  var c = Math.min(WHEEL_NOTCH_PX, Math.max(-WHEEL_NOTCH_PX, dyPx));
+  zoomAt(stageVP(ev.clientX, ev.clientY), Math.exp(-c * WHEEL_ZOOM_K));
+}
 function wireStage() {
   var st = $('#stage');
   st.addEventListener('wheel', function (ev) {
     ev.preventDefault();
-    var rc = st.getBoundingClientRect();
-    if (ev.ctrlKey || ev.metaKey) {
-      var f = Math.exp(-ev.deltaY * 0.0025);
-      zoomAt(P(ev.clientX - rc.left, ev.clientY - rc.top), f);
-    } else {
-      var z = zoom();
-      paper.view.center = paper.view.center.add(P(ev.deltaX / z, ev.deltaY / z));
-      updatePage();
-    }
+    var w = wheelPx(ev);
+    // macOS moves the delta into deltaX while Shift or Alt is held, so use whichever axis moved.
+    if (ev.ctrlKey || ev.metaKey) wheelZoom(ev, w[1]);
+    else if (ev.shiftKey) scrollBy(false, w[1] || w[0]);
+    else if (ev.altKey) scrollBy(true, w[1] || w[0]);
+    else if (Math.abs(w[0]) > Math.abs(w[1])) scrollBy(true, w[0]);
+    else wheelZoom(ev, w[1]);
   }, { passive: false });
   st.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
 }
@@ -2538,6 +2670,7 @@ function init() {
   wireProps();
   wireLayerOrderKeys();
   wireStage();
+  wireScrollbars();
   wireKeys();
   wireTextEdit();
   window.addEventListener('resize', onViewportResize);

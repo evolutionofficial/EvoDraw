@@ -84,7 +84,7 @@
     <button data-tool="line" title="Garis (L)" aria-label="Garis (L)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="5" r="1.6" fill="currentColor" stroke="none"/></svg></button>
     <button data-tool="text" title="Teks (T)" aria-label="Teks (T)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20L12 4l7 16"/><path d="M8 14h8" /><path d="M3.5 20h4M16.5 20h4"/></svg></button>
     <button data-tool="pick" title="Pipet warna (I)" aria-label="Pipet warna (I)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4a2.1 2.1 0 013 3l-1.5 1.5 0 0-6 6L9 16l-4 4-1-1 4-4 .5-1.5 6-6z"/></svg></button>
-    <button data-tool="hand" title="Geser (H, atau tahan Spasi)" aria-label="Geser (H, atau tahan Spasi)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V5.5a1.5 1.5 0 013 0V11M11 10V4a1.5 1.5 0 013 0v6M14 10V5.5a1.5 1.5 0 013 0V14c0 3.5-2.5 6-6 6s-4.5-2-5.5-4L4.5 13a1.5 1.5 0 012-2L8 13"/></svg></button>
+    <button data-tool="hand" title="Geser (H, atau tahan Spasi). Roda: zoom. Shift+roda: geser vertikal. Alt+roda: geser horizontal" aria-label="Geser (H, atau tahan Spasi). Roda: zoom. Shift+roda: geser vertikal. Alt+roda: geser horizontal"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V5.5a1.5 1.5 0 013 0V11M11 10V4a1.5 1.5 0 013 0v6M14 10V5.5a1.5 1.5 0 013 0V14c0 3.5-2.5 6-6 6s-4.5-2-5.5-4L4.5 13a1.5 1.5 0 012-2L8 13"/></svg></button>
     <button data-tool="zoom" title="Zoom (Z)" aria-label="Zoom (Z)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M10.5 7.5v6M7.5 10.5h6"/></svg></button>
   </nav>
 
@@ -96,6 +96,16 @@
     <canvas id="ov"></canvas>
     <textarea id="textEdit" hidden spellcheck="false"></textarea>
   </main>
+  <div id="sbH" class="sb sbh">
+    <button class="sba" data-dir="-1" title="Geser ke kiri" aria-label="Geser ke kiri"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M6.5 2l-3 3 3 3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+    <div class="sbtrack"><div class="sbthumb"></div></div>
+    <button class="sba" data-dir="1" title="Geser ke kanan" aria-label="Geser ke kanan"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+  </div>
+  <div id="sbV" class="sb sbv">
+    <button class="sba" data-dir="-1" title="Geser ke atas" aria-label="Geser ke atas"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 6.5l3-3 3 3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+    <div class="sbtrack"><div class="sbthumb"></div></div>
+    <button class="sba" data-dir="1" title="Geser ke bawah" aria-label="Geser ke bawah"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+  </div>
 
   <aside id="side">
     <button class="sheetx" data-close>Tutup</button>
