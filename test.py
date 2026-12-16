@@ -15,6 +15,7 @@ SHOT = os.path.join(ROOT, 'shot.png')
 MOBILE_SHOT = os.path.join(ROOT, 'mobile.png')
 UI_SHOT = os.path.join(ROOT, 'ui.png')
 UI_MOBILE_SHOT = os.path.join(ROOT, 'ui-mobile.png')
+SCROLL_SHOT = os.path.join(ROOT, 'scroll.png')
 MM = 96 / 25.4
 
 results = []
@@ -216,6 +217,7 @@ def run_phone(browser):
     pal = box('#pal')
     check('phone: palette is a narrow strip on the right edge', pal[0] + pal[2] > 389 and pal[2] <= 36, pal)
     check('phone: rulers hidden', pg.evaluate("getComputedStyle(document.getElementById('rulH')).display === 'none'"))
+    check('phone: scrollbars hidden', pg.evaluate("['sbH','sbV'].every(function(i){return getComputedStyle(document.getElementById(i)).display === 'none'})"))
     check('phone: canvas does not run under the palette strip', box('#stage')[0] + box('#stage')[2] <= pal[0] + 1, (box('#stage'), pal))
     pg.set_viewport_size({'width': 390, 'height': 700})
     pg.wait_for_timeout(300)
@@ -223,6 +225,281 @@ def run_phone(browser):
     pg.set_viewport_size({'width': 390, 'height': 844})
     pg.wait_for_timeout(200)
     check('phone: no console or page errors', not errors, errors[:5])
+    ctx.close()
+
+
+VIEW_JS = "() => { const v = paper.view, b = v.bounds; return {z: v.zoom, cx: v.center.x, cy: v.center.y, l: b.left, t: b.top, w: b.width, h: b.height}; }"
+
+
+def wheel(pg, **props):
+    """Dispatch a synthetic WheelEvent on the stage at (clientX, clientY). Returns True if the page prevented it."""
+    return pg.evaluate("""(o) => {
+        const st = document.getElementById('stage');
+        const ev = new WheelEvent('wheel', Object.assign({bubbles: true, cancelable: true}, o));
+        return st.dispatchEvent(ev) === false;
+    }""", props)
+
+
+def stage_point(pg, x, y):
+    """Screen point (inside the stage) as a document point, for checking that zoom keeps it fixed."""
+    return pg.evaluate("""([x, y]) => {
+        const rc = document.getElementById('stage').getBoundingClientRect();
+        const p = paper.view.viewToProject(new paper.Point(x - rc.left, y - rc.top));
+        return [p.x, p.y];
+    }""", [x, y])
+
+
+def frame(pg):
+    """Wait for the app's next animation frame, where the scrollbars are repainted."""
+    pg.evaluate("() => new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); })")
+
+
+def bar_thumb(pg, horiz):
+    frame(pg)
+    sel = '#sbH' if horiz else '#sbV'
+    return pg.evaluate("(s) => { const r = document.querySelector(s + ' .sbthumb').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }", sel)
+
+
+def track_box(pg, horiz):
+    frame(pg)
+    sel = '#sbH' if horiz else '#sbV'
+    return pg.evaluate("(s) => { const r = document.querySelector(s + ' .sbtrack').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }", sel)
+
+
+def run_scroll(browser):
+    """Scrollbars, wheel behaviour and ruler alignment at 1440x900."""
+    ctx = browser.new_context(viewport={'width': 1440, 'height': 900})
+    pg = ctx.new_page()
+    errors = []
+    pg.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
+    pg.on('console', lambda m: errors.append('console: ' + m.text) if m.type == 'error' else None)
+    pg.goto(HTML)
+    pg.wait_for_timeout(300)
+    pg.evaluate("localStorage.clear()")
+    pg.reload()
+    pg.wait_for_timeout(400)
+    pg.evaluate("evoDraw.select([])")
+    # One object well off the page, so the scroll range is larger than the page.
+    pg.evaluate("""() => { const r = new paper.Path.Rectangle(new paper.Point(-400, -300), new paper.Size(120, 80));
+        r.fillColor = '#00ff00'; paper.view.update(); }""")
+    pg.evaluate("window.dispatchEvent(new Event('resize'))")
+    pg.wait_for_timeout(150)
+
+    def v():
+        return pg.evaluate(VIEW_JS)
+
+    stage = pg.evaluate("(() => { const r = document.getElementById('stage').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+    main = pg.evaluate("(() => { const r = document.getElementById('main').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+    sbh = pg.evaluate("(() => { const r = document.getElementById('sbH').getBoundingClientRect(); return [r.left, r.top, r.width, r.height, getComputedStyle(document.getElementById('sbH')).display]; })()")
+    sbv = pg.evaluate("(() => { const r = document.getElementById('sbV').getBoundingClientRect(); return [r.left, r.top, r.width, r.height, getComputedStyle(document.getElementById('sbV')).display]; })()")
+    side = pg.evaluate("(() => { const r = document.getElementById('side').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+
+    # 1. Scrollbars are visible and sit outside the canvas; the canvas is resized to leave room for them.
+    check('scrollbars: horizontal bar shown at canvas bottom', sbh[4] != 'none' and sbh[2] > 200 and abs(sbh[1] - (stage[1] + stage[3])) < 2, (sbh, stage))
+    check('scrollbars: vertical bar shown between canvas and properties panel',
+          sbv[4] != 'none' and sbv[3] > 200 and sbv[0] + sbv[2] <= side[0] + 1 and abs(sbv[0] - (stage[0] + stage[2])) < 2, (sbv, side, stage))
+    check('scrollbars: canvas is resized, not covered', abs(main[2] - stage[2]) < 1 and abs(main[3] - stage[3]) < 1 and stage[1] + stage[3] <= sbh[1] + 1, (main, stage, sbh))
+    check('scrollbars: thumbs have a size and a position', all(x > 0 for x in bar_thumb(pg, True)[2:]) and all(x > 0 for x in bar_thumb(pg, False)[2:]),
+          (bar_thumb(pg, True), bar_thumb(pg, False)))
+
+    # Rulers line up with the canvas: same left and top, and a tick sits at the page's top-left corner.
+    rh = pg.evaluate("(() => { const r = document.getElementById('rulH').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+    rv = pg.evaluate("(() => { const r = document.getElementById('rulV').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+    check('rulers: aligned with canvas edges', abs(rh[0] - stage[0]) < 1 and abs(rh[2] - stage[2]) < 1 and abs(rv[1] - stage[1]) < 1 and abs(rv[3] - stage[3]) < 1,
+          (rh, rv, stage))
+
+    def ruler_ticks_at_origin():
+        return pg.evaluate("""() => {
+            const x0 = paper.view.projectToView(new paper.Point(0, 0));
+            const dpr = window.devicePixelRatio || 1;
+            const h = document.getElementById('rulH'), v = document.getElementById('rulV');
+            const hd = h.getContext('2d').getImageData(0, 14 * dpr, h.width, 1).data;
+            const vd = v.getContext('2d').getImageData(14 * dpr, 0, 1, v.height).data;
+            const colHit = (c) => c >= 0 && hd[c * 4 + 3] > 0;
+            const rowHit = (r) => r >= 0 && vd[r * 4 + 3] > 0;
+            let okH = false, okV = false;
+            for (let d = -2; d <= 2; d++) {
+                if (colHit(Math.round(x0.x * dpr) + d)) okH = true;
+                if (rowHit(Math.round(x0.y * dpr) + d)) okV = true;
+            }
+            return [okH, okV];
+        }""")
+
+    check('rulers: origin tick matches page corner at fit', ruler_ticks_at_origin() == [True, True], ruler_ticks_at_origin())
+
+    # 2. Wheel over the canvas zooms about the cursor and keeps the point under it fixed.
+    # Synthetic WheelEvent coordinates are whole pixels, so the test uses whole pixels too.
+    cx, cy = round(stage[0] + stage[2] * 0.6), round(stage[1] + stage[3] * 0.4)
+    z0 = v()['z']
+    p_before = stage_point(pg, cx, cy)
+    prevented = wheel(pg, deltaY=-100, clientX=cx, clientY=cy)
+    z1 = v()['z']
+    p_after = stage_point(pg, cx, cy)
+    check('wheel: default is prevented', prevented)
+    check('wheel: one notch zooms in about 15%', abs(z1 / z0 - 1.15) < 0.005, z1 / z0)
+    check('wheel: point under cursor stays fixed while zooming',
+          abs(p_before[0] - p_after[0]) < 1e-6 and abs(p_before[1] - p_after[1]) < 1e-6, (p_before, p_after))
+    wheel(pg, deltaY=100, clientX=cx, clientY=cy)
+    check('wheel: notch out returns to the same zoom', abs(v()['z'] - z0) < 1e-6 * z0, (v()['z'], z0))
+    wheel(pg, deltaY=5000, clientX=cx, clientY=cy)
+    check('wheel: a huge single event is clamped to one notch (out, 1/1.15)', abs(v()['z'] / z0 - 1 / 1.15) < 0.001, v()['z'] / z0)
+    z_now = v()['z']
+    wheel(pg, deltaY=5000, clientX=cx, clientY=cy)
+    wheel(pg, deltaY=-5000, clientX=cx, clientY=cy)
+    check('wheel: clamp is symmetric (out then in restores zoom)', abs(v()['z'] - z_now) < 1e-9 * z_now, (v()['z'], z_now))
+    zt = v()['z']
+    for _ in range(10):
+        wheel(pg, deltaY=-3, clientX=cx, clientY=cy)
+    check('wheel: trackpad-sized steps stay smooth (10 x 3px ~ 4.3%)', abs(v()['z'] / zt - 1.0432) < 0.003, v()['z'] / zt)
+
+    # Real mouse wheel (trusted event) also zooms.
+    z_real0 = v()['z']
+    pg.mouse.move(cx, cy)
+    pg.mouse.wheel(0, -100)
+    pg.wait_for_timeout(120)
+    check('wheel: real mouse wheel zooms', v()['z'] > z_real0 * 1.1, (z_real0, v()['z']))
+
+    # Ctrl/Cmd+wheel and pinch: zoom, same as plain wheel.
+    z0 = v()['z']
+    p_before = stage_point(pg, cx, cy)
+    wheel(pg, deltaY=-100, ctrlKey=True, clientX=cx, clientY=cy)
+    p_after = stage_point(pg, cx, cy)
+    check('ctrl+wheel zooms about the cursor', abs(v()['z'] / z0 - 1.15) < 0.005 and abs(p_before[0] - p_after[0]) < 1e-6, v()['z'] / z0)
+    wheel(pg, deltaY=-100, metaKey=True, clientX=cx, clientY=cy)
+    check('cmd+wheel zooms too', v()['z'] / z0 > 1.3, v()['z'] / z0)
+
+    # deltaMode: lines count as ~33 px each, so 3 lines equal one notch.
+    z0 = v()['z']
+    wheel(pg, deltaY=-3, deltaMode=1, clientX=cx, clientY=cy)
+    check('wheel: line-mode delta (3 lines) equals one notch', abs(v()['z'] / z0 - 1.15) < 0.01, v()['z'] / z0)
+
+    # 3. Shift+wheel pans up/down only, zoom unchanged. Both delta variants (macOS moves deltaY into deltaX).
+    z0, a0 = v(), v()
+    prevented = wheel(pg, deltaY=120, shiftKey=True, clientX=cx, clientY=cy)
+    a1 = v()
+    check('shift+wheel: deltaY pans vertically', abs(a1['cy'] - a0['cy'] - 120 / a0['z']) < 1e-6 * max(1, abs(a0['cy'])) and abs(a1['cx'] - a0['cx']) < 1e-9 and a1['z'] == a0['z'] and prevented,
+          (a0, a1))
+    b0 = v()
+    wheel(pg, deltaX=120, deltaY=0, shiftKey=True, clientX=cx, clientY=cy)
+    b1 = v()
+    check('shift+wheel: deltaX (macOS) pans vertically only', abs(b1['cy'] - b0['cy'] - 120 / b0['z']) < 1e-6 * max(1, abs(b0['cy'])) and abs(b1['cx'] - b0['cx']) < 1e-9 and b1['z'] == b0['z'], (b0, b1))
+
+    # 4. Alt+wheel pans left/right only.
+    c0 = v()
+    wheel(pg, deltaY=120, altKey=True, clientX=cx, clientY=cy)
+    c1 = v()
+    check('alt+wheel: deltaY pans horizontally', abs(c1['cx'] - c0['cx'] - 120 / c0['z']) < 1e-6 * max(1, abs(c0['cx'])) and abs(c1['cy'] - c0['cy']) < 1e-9 and c1['z'] == c0['z'], (c0, c1))
+    d0 = v()
+    wheel(pg, deltaX=-120, deltaY=0, altKey=True, clientX=cx, clientY=cy)
+    d1 = v()
+    check('alt+wheel: deltaX pans horizontally (negative = left)', abs(d1['cx'] - d0['cx'] + 120 / d0['z']) < 1e-6 * max(1, abs(d0['cx'])) and d1['z'] == d0['z'], (d0, d1))
+
+    # 5. Plain mostly-horizontal gesture pans; a vertical one zooms.
+    e0 = v()
+    wheel(pg, deltaX=80, deltaY=5, clientX=cx, clientY=cy)
+    e1 = v()
+    check('plain horizontal gesture pans left/right instead of zooming',
+          e1['z'] == e0['z'] and abs(e1['cx'] - e0['cx'] - 80 / e0['z']) < 1e-6 * max(1, abs(e0['cx'])) and abs(e1['cy'] - e0['cy']) < 1e-9, (e0, e1))
+    wheel(pg, deltaX=2, deltaY=50, clientX=cx, clientY=cy)
+    check('plain mostly vertical gesture still zooms', v()['z'] != e1['z'])
+    pg.evaluate("evoDraw.select([])")
+
+    # Dragging each scrollbar thumb pans.
+    pg.evaluate("paper.view.center = new paper.Point(0, 0); evoDraw.select([])")  # select() redraws the app's bars
+    z_drag0 = v()['z']
+    th = bar_thumb(pg, True)
+    before = v()
+    pg.mouse.move(th[0] + th[2] / 2, th[1] + th[3] / 2)
+    pg.mouse.down()
+    pg.mouse.move(th[0] + th[2] / 2 + 40, th[1] + th[3] / 2, steps=8)
+    pg.mouse.up()
+    after = v()
+    th2 = bar_thumb(pg, True)
+    check('horizontal thumb drag pans right', after['cx'] > before['cx'] + 1 and abs(after['cy'] - before['cy']) < 1e-9 and after['z'] == z_drag0 and th2[0] > th[0] + 10,
+          (before['cx'], after['cx'], th[0], th2[0]))
+    th = bar_thumb(pg, False)
+    before = v()
+    pg.mouse.move(th[0] + th[2] / 2, th[1] + th[3] / 2)
+    pg.mouse.down()
+    pg.mouse.move(th[0] + th[2] / 2, th[1] + th[3] / 2 + 40, steps=8)
+    pg.mouse.up()
+    after = v()
+    th2 = bar_thumb(pg, False)
+    check('vertical thumb drag pans down', after['cy'] > before['cy'] + 1 and abs(after['cx'] - before['cx']) < 1e-9 and after['z'] == z_drag0 and th2[1] > th[1] + 10,
+          (before['cy'], after['cy'], th[1], th2[1]))
+
+    # Arrow buttons: one click moves 40 screen px.
+    before = v()
+    pg.click('#sbV .sba[data-dir="-1"]')
+    after = v()
+    check('vertical up arrow moves view 40 px up', abs((after['cy'] - before['cy']) + 40 / before['z']) < 1e-6 * max(1, abs(before['cy'])) and after['cx'] == before['cx'], (before['cy'], after['cy']))
+    before = v()
+    pg.click('#sbH .sba[data-dir="1"]')
+    after = v()
+    check('horizontal right arrow moves view 40 px right', abs((after['cx'] - before['cx']) - 40 / before['z']) < 1e-6 * max(1, abs(before['cx'])) and after['cy'] == before['cy'], (before['cx'], after['cx']))
+
+    # Track click pages towards the click.
+    tk = track_box(pg, False)
+    th = bar_thumb(pg, False)
+    before = v()
+    if th[1] + th[3] < tk[1] + tk[3] - 20:
+        pg.mouse.click(tk[0] + tk[2] / 2, tk[1] + tk[3] - 4)
+        after = v()
+        check('vertical track click below the thumb pages down 90% of the view',
+              abs((after['cy'] - before['cy']) - 0.9 * before['h']) < 1e-6 * max(1, abs(before['cy'])), (before['h'], after['cy'] - before['cy']))
+    else:
+        check('vertical track click below the thumb pages down 90% of the view', False, ('thumb already at bottom', th, tk))
+
+    # Thumb stays inside its track however far the view goes.
+    for _ in range(40):
+        pg.click('#sbV .sba[data-dir="1"]')
+    th = bar_thumb(pg, False); tk = track_box(pg, False)
+    check('thumb stays inside the track at the far end', th[1] >= tk[1] - 1 and th[1] + th[3] <= tk[1] + tk[3] + 1, (th, tk))
+
+    # Thumb size follows zoom and edits.
+    pg.evaluate("paper.view.center = new paper.Point(0, 0); evoDraw.select([])")  # select() redraws the app's bars
+    pg.evaluate("evoDraw.select([])")
+    pg.wait_for_timeout(120)
+    h_before = bar_thumb(pg, False)[3]
+    wheel(pg, deltaY=-300, clientX=cx, clientY=cy)
+    pg.wait_for_timeout(120)
+    h_zoom = bar_thumb(pg, False)[3]
+    check('thumb grows when zooming out and shrinks when zooming in', h_zoom != h_before and bar_thumb(pg, False)[3] > 0, (h_before, h_zoom))
+    w_before = bar_thumb(pg, True)[2]
+    pg.evaluate("""() => { const r = new paper.Path.Rectangle(new paper.Point(20000, 0), new paper.Size(200, 200)); r.fillColor = '#ff0000'; evoDraw.select([]); }""")
+    pg.wait_for_timeout(150)
+    w_after = bar_thumb(pg, True)[2]
+    check('thumb shrinks when an object is added far away', w_after < w_before - 1, (w_before, w_after))
+    pg.evaluate("evoDraw.select([])")
+    pg.evaluate("""() => { paper.project.getItems({class: paper.Path}).forEach(function (p) { if (p.bounds.left > 10000) p.remove(); }); evoDraw.select([]); }""")
+    pg.wait_for_timeout(150)
+    check('thumb grows back after the object is removed', abs(bar_thumb(pg, True)[2] - w_before) < 2, (w_before, bar_thumb(pg, True)[2]))
+
+    # Resizing the window: the canvas and the horizontal track follow the new width.
+    tw0 = track_box(pg, True)[2]
+    pg.set_viewport_size({'width': 1200, 'height': 800})
+    pg.wait_for_timeout(200)
+    tw1 = track_box(pg, True)[2]
+    st_w = pg.evaluate("document.getElementById('stage').getBoundingClientRect().width")
+    cv_w = pg.evaluate("document.getElementById('main').getBoundingClientRect().width")
+    check('resize: canvas and horizontal track follow the window width', tw1 < tw0 - 100 and abs(st_w - cv_w) < 1, (tw0, tw1, st_w, cv_w))
+    pg.set_viewport_size({'width': 1440, 'height': 900})
+    pg.wait_for_timeout(200)
+
+    # Rulers follow pan and zoom: the origin tick is still on the page corner.
+    pg.evaluate("evoDraw.select([])")
+    pg.click('button[data-act=fit]')
+    pg.wait_for_timeout(120)
+    wheel(pg, deltaY=-100, clientX=cx, clientY=cy)
+    wheel(pg, deltaY=-60, shiftKey=True, clientX=cx, clientY=cy)
+    wheel(pg, deltaY=-60, altKey=True, clientX=cx, clientY=cy)
+    pg.wait_for_timeout(120)
+    check('rulers: origin tick matches page corner after pan and zoom', ruler_ticks_at_origin() == [True, True], ruler_ticks_at_origin())
+    pg.click('button[data-act=fit]')
+    pg.wait_for_timeout(150)
+    pg.screenshot(path=SCROLL_SHOT)
+
+    check('scroll: no console or page errors', not errors, errors[:5])
     ctx.close()
 
 
@@ -342,7 +619,9 @@ def run():
         ox2, oy2 = pick_page_point(pg, -20, -10)
         drag(pg, ox1, oy1, ox2, oy2)
         off = pg.evaluate("(function(){var r=paper.project.getItems({data:{kind:'rect'}}).filter(function(i){return i.bounds.left<0})[0];return r?[r.bounds.left,r.bounds.top,r.bounds.width]:null})()")
-        check('object drawn off the page is kept', off is not None and abs(off[0] - (-60 * MM)) < 1, off)
+        # Chromium gives mouse events whole pixels, so the point can be off by up to one screen pixel (1/zoom units).
+        px_tol = 1 / pg.evaluate("paper.view.zoom")
+        check('object drawn off the page is kept', off is not None and abs(off[0] - (-60 * MM)) < px_tol, off)
         pg.click('#tools [data-tool=select]')
 
         pg.select_option('#exArea', 'all')
@@ -560,6 +839,7 @@ def run():
 
         real_errors = [e for e in errors]
         check('no console or page errors', not real_errors, real_errors[:5])
+        run_scroll(browser)
         run_phone(browser)
         browser.close()
 
